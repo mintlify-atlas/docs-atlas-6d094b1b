@@ -1,0 +1,184 @@
+---
+title: "Analytics API — inventory and sales metrics"
+sidebarTitle: "Analytics"
+description: "REST endpoints for the Inventory System analytics dashboard — daily sales charts, stock distribution, high-rotation products, movement summaries, and Excel export."
+---
+
+The Analytics API exposes computed inventory and sales metrics for your tenant. All calculations are performed server-side by `obtenerTodoAnalisis` in `src/lib/analisis.ts`, which runs multiple Prisma queries in parallel to minimize latency. The primary endpoint returns a rich JSON payload suitable for driving chart components. A companion export endpoint streams the same data as a multi-sheet Excel workbook (`.xlsx`) for offline analysis or stakeholder reporting. An audit log export endpoint is also available.
+
+Access to the analytics data requires the `VER_ANALISIS` permission. Downloading reports requires the `EXPORTAR_REPORTES` permission. Both permissions must be granted explicitly by an admin — they are not implicitly held by any role.
+
+## Endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/analisis` | Return analytics JSON payload for the tenant |
+| GET | `/api/analisis/exportar` | Download a multi-sheet Excel analytics report |
+| GET | `/api/auditoria/exportar` | Download the audit log as an Excel file |
+
+---
+
+## GET /api/analisis
+
+Returns the full analytics dataset for the tenant. All time-windowed calculations use a 30-day lookback by default. Sales counts exclude cancelled sales to ensure accurate consumption and revenue figures. Up to 500 products are included in the inventory-general and dormant-product analyses.
+
+**Required permission:** `VER_ANALISIS`
+
+### Query parameters
+
+<ParamField query="dias" type="number">
+  Lookback window in days for time-series calculations (daily sales, movement summaries, rotation). Defaults to `30`.
+</ParamField>
+
+### Response fields
+
+<ResponseField name="inventarioGeneral" type="array">
+  Complete product catalogue with stock status, valuation, and activity age. Up to 500 products, ordered alphabetically by name.
+</ResponseField>
+
+<ResponseField name="inventarioGeneral[].productoId" type="number">Product ID.</ResponseField>
+<ResponseField name="inventarioGeneral[].codigo" type="string">Product SKU code.</ResponseField>
+<ResponseField name="inventarioGeneral[].nombre" type="string">Product name.</ResponseField>
+<ResponseField name="inventarioGeneral[].categoria" type="string">Category name. Defaults to `"Sin categoría"` if unassigned.</ResponseField>
+<ResponseField name="inventarioGeneral[].cantidad" type="number">Current stock quantity.</ResponseField>
+<ResponseField name="inventarioGeneral[].stockMinimo" type="number">Configured minimum stock threshold.</ResponseField>
+<ResponseField name="inventarioGeneral[].precio" type="number">Unit sale price.</ResponseField>
+<ResponseField name="inventarioGeneral[].valorEnStock" type="number">Total stock value (`precio × cantidad`).</ResponseField>
+<ResponseField name="inventarioGeneral[].estado" type="string">Stock health: `"Sin stock"`, `"Stock bajo"`, or `"Normal"`.</ResponseField>
+<ResponseField name="inventarioGeneral[].diasDesdeUltimaActividad" type="number | null">
+  Days since the last recorded movement. `null` if no movement has ever been recorded.
+</ResponseField>
+
+<ResponseField name="stockAgotarse" type="array">
+  Products projected to run out within 7 days based on 30-day average daily consumption, plus any product already below the minimum threshold with no consumption history.
+</ResponseField>
+
+<ResponseField name="stockAgotarse[].productoId" type="number">Product ID.</ResponseField>
+<ResponseField name="stockAgotarse[].nombre" type="string">Product name.</ResponseField>
+<ResponseField name="stockAgotarse[].codigo" type="string">SKU code.</ResponseField>
+<ResponseField name="stockAgotarse[].cantidadActual" type="number">Current stock level.</ResponseField>
+<ResponseField name="stockAgotarse[].stockMinimo" type="number">Minimum stock threshold.</ResponseField>
+<ResponseField name="stockAgotarse[].consumoDiarioPromedio" type="number">Average daily consumption (2 decimal places).</ResponseField>
+<ResponseField name="stockAgotarse[].diasParaAgotarse" type="number | null">
+  Projected days until stock reaches zero. `null` when there is no consumption history but stock is already in the critical zone.
+</ResponseField>
+
+<ResponseField name="sinMovimientos" type="array">
+  Products with stock greater than zero that have had no incoming or outgoing movements in the last 30 days. Sorted by `valorInmovilizado` descending.
+</ResponseField>
+
+<ResponseField name="sinMovimientos[].productoId" type="number">Product ID.</ResponseField>
+<ResponseField name="sinMovimientos[].nombre" type="string">Product name.</ResponseField>
+<ResponseField name="sinMovimientos[].codigo" type="string">SKU code.</ResponseField>
+<ResponseField name="sinMovimientos[].cantidadActual" type="number">Current stock level.</ResponseField>
+<ResponseField name="sinMovimientos[].diasSinMovimiento" type="number">Number of days since the last movement.</ResponseField>
+<ResponseField name="sinMovimientos[].valorInmovilizado" type="number">Tied-up capital value (`precio × cantidad`).</ResponseField>
+
+<ResponseField name="altaRotacion" type="array">
+  Top 10 products by total units sold (outgoing movements excluding cancelled sales) in the last 30 days.
+</ResponseField>
+
+<ResponseField name="altaRotacion[].productoId" type="number">Product ID.</ResponseField>
+<ResponseField name="altaRotacion[].nombre" type="string">Product name.</ResponseField>
+<ResponseField name="altaRotacion[].codigo" type="string">SKU code.</ResponseField>
+<ResponseField name="altaRotacion[].totalSalidas" type="number">Number of outgoing movement records.</ResponseField>
+<ResponseField name="altaRotacion[].cantidadVendida" type="number">Total units sold across all outgoing movements.</ResponseField>
+
+<ResponseField name="stockCritico" type="array">
+  Products where `cantidad <= stockMinimo + MARGEN_ALERTA_STOCK`. Sorted by `sugerenciaCompra` descending to prioritize the most urgent replenishment needs.
+</ResponseField>
+
+<ResponseField name="stockCritico[].productoId" type="number">Product ID.</ResponseField>
+<ResponseField name="stockCritico[].nombre" type="string">Product name.</ResponseField>
+<ResponseField name="stockCritico[].codigo" type="string">SKU code.</ResponseField>
+<ResponseField name="stockCritico[].cantidadActual" type="number">Current stock level.</ResponseField>
+<ResponseField name="stockCritico[].stockMinimo" type="number">Minimum stock threshold.</ResponseField>
+<ResponseField name="stockCritico[].consumoDiarioPromedio" type="number">Average daily consumption (2 decimal places).</ResponseField>
+<ResponseField name="stockCritico[].sugerenciaCompra" type="number">
+  Recommended reorder quantity to cover 14 days of projected demand, calculated by `calcularSugerenciaCompraInteligente`.
+</ResponseField>
+
+<ResponseField name="resumen" type="array">
+  Daily movement summary for the lookback window. Every calendar day in the range is included, even if activity was zero.
+</ResponseField>
+
+<ResponseField name="resumen[].fecha" type="string">Date in `YYYY-MM-DD` format.</ResponseField>
+<ResponseField name="resumen[].entradas" type="number">Total units received (incoming movements) on that day.</ResponseField>
+<ResponseField name="resumen[].salidas" type="number">Total units dispatched (outgoing movements) on that day.</ResponseField>
+
+<ResponseField name="ventasPorDia" type="array">
+  Daily sales metrics for the lookback window. Excludes cancelled sales.
+</ResponseField>
+
+<ResponseField name="ventasPorDia[].fecha" type="string">Date in `YYYY-MM-DD` format.</ResponseField>
+<ResponseField name="ventasPorDia[].numeroVentas" type="number">Number of completed sales on that day.</ResponseField>
+<ResponseField name="ventasPorDia[].totalIngreso" type="number">Total revenue on that day (rounded to the nearest integer).</ResponseField>
+
+<ResponseField name="ventasPorCategoria" type="array">
+  Top 8 product categories by total revenue in the lookback window, excluding cancelled sales.
+</ResponseField>
+
+<ResponseField name="ventasPorCategoria[].categoria" type="string">Category name.</ResponseField>
+<ResponseField name="ventasPorCategoria[].unidadesVendidas" type="number">Total units sold across all products in this category.</ResponseField>
+<ResponseField name="ventasPorCategoria[].ingresoTotal" type="number">Total revenue from this category (rounded).</ResponseField>
+
+<ResponseField name="distribucionStock" type="array">
+  Count of products in each stock-health bucket across the entire catalogue.
+</ResponseField>
+
+<ResponseField name="distribucionStock[].estado" type="string">
+  Stock health bucket: `"Sin stock"`, `"Stock bajo"`, or `"Normal"`.
+</ResponseField>
+<ResponseField name="distribucionStock[].cantidad" type="number">Number of products in this bucket.</ResponseField>
+
+```bash
+curl -b 'session=...' \
+  'https://your-domain.com/api/analisis?dias=30'
+```
+
+---
+
+## GET /api/analisis/exportar
+
+Generates and streams a multi-sheet Excel workbook (`.xlsx`) containing the full analytics dataset. The file is named with a timestamp suffix in Colombia time (e.g., `analisis_inventario_20250115_143022.xlsx`). The workbook includes six sheets: **Resumen**, **Inventario general**, **Por agotarse**, **Sin movimientos**, **Alta rotación**, **Stock crítico**, and **Movimientos diarios**. Monetary columns are formatted as currency; decimal columns are formatted to two decimal places.
+
+**Required permission:** `EXPORTAR_REPORTES`
+
+### Query parameters
+
+<ParamField query="dias" type="number">
+  Lookback window in days. Defaults to `30`.
+</ParamField>
+
+### Response
+
+Returns a binary `.xlsx` stream with:
+- `Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`
+- `Content-Disposition: attachment; filename="analisis_inventario_YYYYMMDD_HHMMSS.xlsx"`
+- `Cache-Control: no-store`
+
+```bash
+curl -b 'session=...' \
+  'https://your-domain.com/api/analisis/exportar?dias=30' \
+  -o analisis_inventario.xlsx
+```
+
+---
+
+## GET /api/auditoria/exportar
+
+Downloads the tenant's audit log as an Excel file. Each row represents one `Auditoria` record and includes the acting user, action type, affected entity, entity ID, timestamps, and the IP address from which the action was performed.
+
+**Required permission:** `EXPORTAR_REPORTES`
+
+### Response
+
+Returns a binary `.xlsx` stream.
+- `Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`
+- `Content-Disposition: attachment; filename="auditoria_<timestamp>.xlsx"`
+
+```bash
+curl -b 'session=...' \
+  'https://your-domain.com/api/auditoria/exportar' \
+  -o auditoria.xlsx
+```

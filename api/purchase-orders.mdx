@@ -1,0 +1,334 @@
+---
+title: "Purchase Orders API — manage supplier orders"
+sidebarTitle: "Purchase Orders"
+description: "REST endpoints for purchase orders in Inventory System — create draft orders, receive stock, generate PDF, cancel, and get purchase suggestions for low-stock products."
+---
+
+The Purchase Orders API lets you manage the full lifecycle of supplier orders within your tenant. Orders begin as **BORRADOR** (draft), where items can be set and reviewed. When goods arrive, you call the `recibir` endpoint, which atomically creates `Movimiento` (entrada) records for each line item and increments each product's stock count. Orders can also be cancelled before receiving. A built-in PDF renderer generates a print-ready document for any order, and a suggestions endpoint surfaces products whose current stock has dropped at or below their configured minimum threshold.
+
+All write operations (POST, PUT, DELETE) and the purchase-suggestion endpoint require the **ADMIN** role. Read operations are available to any active user belonging to the tenant.
+
+## Endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/ordenes-compra` | List all purchase orders for the tenant |
+| POST | `/api/ordenes-compra` | Create a new draft purchase order |
+| GET | `/api/ordenes-compra/[id]` | Get a single purchase order with items and supplier |
+| PUT | `/api/ordenes-compra/[id]` | Update a draft order |
+| DELETE | `/api/ordenes-compra/[id]` | Delete a draft order |
+| POST | `/api/ordenes-compra/[id]/recibir` | Mark an order as received; creates stock movements |
+| POST | `/api/ordenes-compra/[id]/cancelar` | Cancel a draft order |
+| GET | `/api/pdf/orden-compra/[id]` | Download a PDF of the purchase order |
+| GET | `/api/compras/sugerencias` | List products at or below their minimum stock level |
+
+---
+
+## GET /api/ordenes-compra
+
+Returns all purchase orders for the authenticated user's tenant, sorted newest first. Each record includes the supplier name and a count of line items.
+
+### Query parameters
+
+<ParamField query="estado" type="string">
+  Filter by order status. Accepted values: `BORRADOR`, `RECIBIDA`, `CANCELADA`.
+</ParamField>
+
+<ParamField query="page" type="number">
+  Page number for pagination (1-based).
+</ParamField>
+
+<ParamField query="limit" type="number">
+  Number of results per page. Defaults to `200`; maximum enforced server-side.
+</ParamField>
+
+### Response fields
+
+<ResponseField name="id" type="number">
+  Unique identifier for the purchase order.
+</ResponseField>
+
+<ResponseField name="proveedorId" type="number">
+  ID of the supplier linked to this order.
+</ResponseField>
+
+<ResponseField name="proveedor" type="object">
+  Partial supplier object. Contains `nombre` (string).
+</ResponseField>
+
+<ResponseField name="estado" type="string">
+  Current state of the order: `BORRADOR`, `RECIBIDA`, or `CANCELADA`.
+</ResponseField>
+
+<ResponseField name="total" type="number">
+  Computed total cost of all line items (sum of `cantidad × costoUnitario` per item).
+</ResponseField>
+
+<ResponseField name="notas" type="string | null">
+  Optional free-text notes on the order.
+</ResponseField>
+
+<ResponseField name="creadoEn" type="string">
+  ISO 8601 timestamp of when the order was created.
+</ResponseField>
+
+<ResponseField name="recibidaEn" type="string | null">
+  ISO 8601 timestamp of when the order was received. `null` if not yet received.
+</ResponseField>
+
+<ResponseField name="_count.items" type="number">
+  Number of line items in the order.
+</ResponseField>
+
+```bash
+curl -b 'session=...' \
+  'https://your-domain.com/api/ordenes-compra?estado=BORRADOR'
+```
+
+---
+
+## POST /api/ordenes-compra
+
+Creates a new purchase order with status `BORRADOR`. Requires **ADMIN** role. The `total` field is computed automatically from the submitted items.
+
+### Request body
+
+<ParamField body="proveedorId" type="number" required>
+  ID of the supplier. Must belong to the same tenant.
+</ParamField>
+
+<ParamField body="items" type="array" required>
+  Array of line items. Must contain at least one entry.
+</ParamField>
+
+<ParamField body="items[].productoId" type="number" required>
+  ID of the product to order.
+</ParamField>
+
+<ParamField body="items[].cantidad" type="number" required>
+  Integer quantity to order. Must be greater than `0`.
+</ParamField>
+
+<ParamField body="items[].costoUnitario" type="number" required>
+  Unit cost for the product. Must be a non-negative number.
+</ParamField>
+
+<ParamField body="notas" type="string">
+  Optional free-text notes.
+</ParamField>
+
+### Response fields
+
+Returns the created `OrdenCompra` object (HTTP 201), including all `items` and the linked `proveedor`.
+
+<ResponseField name="id" type="number">Assigned order ID.</ResponseField>
+<ResponseField name="estado" type="string">Always `BORRADOR` on creation.</ResponseField>
+<ResponseField name="total" type="number">Sum of all item subtotals.</ResponseField>
+<ResponseField name="items" type="array">Array of `OrdenCompraItem` objects.</ResponseField>
+<ResponseField name="items[].productoId" type="number">Product ID.</ResponseField>
+<ResponseField name="items[].cantidad" type="number">Ordered quantity.</ResponseField>
+<ResponseField name="items[].costoUnitario" type="number">Unit cost.</ResponseField>
+<ResponseField name="items[].subtotal" type="number">Line subtotal (`cantidad × costoUnitario`).</ResponseField>
+
+```bash
+curl -b 'session=...' \
+  -X POST 'https://your-domain.com/api/ordenes-compra' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "proveedorId": 3,
+    "notas": "Urgente para semana de inventario",
+    "items": [
+      { "productoId": 12, "cantidad": 50, "costoUnitario": 4500 },
+      { "productoId": 17, "cantidad": 20, "costoUnitario": 12000 }
+    ]
+  }'
+```
+
+---
+
+## GET /api/ordenes-compra/[id]
+
+Returns a single purchase order identified by its numeric `id`, including all line items (with product `nombre` and `codigo`) and full supplier details.
+
+### Path parameters
+
+<ParamField path="id" type="number" required>
+  Numeric purchase order ID.
+</ParamField>
+
+### Response fields
+
+<ResponseField name="id" type="number">Purchase order ID.</ResponseField>
+<ResponseField name="estado" type="string">Order state: `BORRADOR`, `RECIBIDA`, or `CANCELADA`.</ResponseField>
+<ResponseField name="total" type="number">Order total.</ResponseField>
+<ResponseField name="notas" type="string | null">Free-text notes.</ResponseField>
+<ResponseField name="creadoEn" type="string">Creation timestamp (ISO 8601).</ResponseField>
+<ResponseField name="recibidaEn" type="string | null">Reception timestamp, or `null`.</ResponseField>
+<ResponseField name="proveedor" type="object">
+  Supplier details: `id`, `nombre`, `nit`, `telefono`, `contacto`, `direccion`, `email`.
+</ResponseField>
+<ResponseField name="items" type="array">
+  Array of line items, each with `productoId`, `cantidad`, `costoUnitario`, `subtotal`, and a nested `producto` object containing `nombre` and `codigo`.
+</ResponseField>
+
+```bash
+curl -b 'session=...' \
+  'https://your-domain.com/api/ordenes-compra/42'
+```
+
+---
+
+## PUT /api/ordenes-compra/[id]
+
+Updates an existing purchase order. Only orders in `BORRADOR` state can be edited. Requires **ADMIN** role. Accepts the same body shape as POST.
+
+### Path parameters
+
+<ParamField path="id" type="number" required>
+  Numeric purchase order ID.
+</ParamField>
+
+### Request body
+
+<ParamField body="proveedorId" type="number">
+  Updated supplier ID.
+</ParamField>
+
+<ParamField body="items" type="array">
+  Replacement array of line items. Each entry requires `productoId`, `cantidad`, and `costoUnitario`.
+</ParamField>
+
+<ParamField body="notas" type="string">
+  Updated notes.
+</ParamField>
+
+```bash
+curl -b 'session=...' \
+  -X PUT 'https://your-domain.com/api/ordenes-compra/42' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "notas": "Revisada — aumentar cantidad",
+    "items": [
+      { "productoId": 12, "cantidad": 80, "costoUnitario": 4500 }
+    ]
+  }'
+```
+
+---
+
+## DELETE /api/ordenes-compra/[id]
+
+Permanently deletes a purchase order. Only `BORRADOR` orders can be deleted. Requires **ADMIN** role.
+
+### Path parameters
+
+<ParamField path="id" type="number" required>
+  Numeric purchase order ID.
+</ParamField>
+
+```bash
+curl -b 'session=...' \
+  -X DELETE 'https://your-domain.com/api/ordenes-compra/42'
+```
+
+---
+
+## POST /api/ordenes-compra/[id]/recibir
+
+Marks a `BORRADOR` order as `RECIBIDA`. This operation runs inside a database transaction and performs the following steps atomically:
+
+1. Acquires a row-level lock on all affected `Producto` rows (ordered by ID to prevent deadlocks).
+2. Creates one `Movimiento` of type `entrada` per line item, linked to the order.
+3. Increments each product's `cantidad` by the ordered amount.
+4. Sets the order's `estado` to `RECIBIDA` and records `recibidaEn`.
+
+No request body is required. Requires **ADMIN** role. Returns `409 Conflict` if the order is already received or cancelled.
+
+### Path parameters
+
+<ParamField path="id" type="number" required>
+  Numeric purchase order ID.
+</ParamField>
+
+### Response fields
+
+<ResponseField name="id" type="number">Order ID.</ResponseField>
+<ResponseField name="estado" type="string">Always `RECIBIDA` on success.</ResponseField>
+<ResponseField name="recibidaEn" type="string">Timestamp when reception was recorded (ISO 8601).</ResponseField>
+<ResponseField name="items" type="array">Updated array of line items.</ResponseField>
+
+```bash
+curl -b 'session=...' \
+  -X POST 'https://your-domain.com/api/ordenes-compra/42/recibir'
+```
+
+---
+
+## POST /api/ordenes-compra/[id]/cancelar
+
+Cancels a purchase order. Only orders in `BORRADOR` state can be cancelled — calling this on a `RECIBIDA` order returns `409 Conflict`. No request body is required. Requires **ADMIN** role.
+
+### Path parameters
+
+<ParamField path="id" type="number" required>
+  Numeric purchase order ID.
+</ParamField>
+
+### Response fields
+
+<ResponseField name="id" type="number">Order ID.</ResponseField>
+<ResponseField name="estado" type="string">Always `CANCELADA` on success.</ResponseField>
+
+```bash
+curl -b 'session=...' \
+  -X POST 'https://your-domain.com/api/ordenes-compra/42/cancelar'
+```
+
+---
+
+## GET /api/pdf/orden-compra/[id]
+
+Generates and streams a PDF document for the specified purchase order directly in memory using `pdf-lib`. The document includes supplier details, order metadata (date, status), a formatted line-item table with product codes and names, and the order total formatted in Colombian pesos. The response content type is `application/pdf` with an inline content-disposition header.
+
+### Path parameters
+
+<ParamField path="id" type="number" required>
+  Numeric purchase order ID.
+</ParamField>
+
+### Response
+
+Returns a binary PDF stream. Save to a file using the `-o` flag or open directly in a browser.
+
+```bash
+curl -b 'session=...' \
+  'https://your-domain.com/api/pdf/orden-compra/42' \
+  -o orden-compra-42.pdf
+```
+
+---
+
+## GET /api/compras/sugerencias
+
+Returns a list of products whose current `cantidad` is at or below their `stockMinimo` threshold. This endpoint is intended to drive the "create order from suggestion" workflow. Requires **ADMIN** role.
+
+The response is generated by `SugerenciasCompraService.generarSugerencias`, which also computes a recommended purchase quantity based on 30-day consumption history. A companion `POST /api/compras/sugerencias` endpoint (ADMIN only) accepts `{ proveedorId, items }` and directly creates a draft `OrdenCompra` from the suggestion data.
+
+### Response fields
+
+<ResponseField name="[].productoId" type="number">Product ID.</ResponseField>
+<ResponseField name="[].nombre" type="string">Product name.</ResponseField>
+<ResponseField name="[].codigo" type="string">Product SKU code.</ResponseField>
+<ResponseField name="[].cantidadActual" type="number">Current stock level.</ResponseField>
+<ResponseField name="[].stockMinimo" type="number">Configured minimum stock threshold.</ResponseField>
+<ResponseField name="[].consumoDiarioPromedio" type="number">
+  Average daily consumption over the last 30 days (rounded to 2 decimal places).
+</ResponseField>
+<ResponseField name="[].sugerenciaCompra" type="number">
+  Recommended reorder quantity calculated to cover 14 days of projected demand.
+</ResponseField>
+
+```bash
+curl -b 'session=...' \
+  'https://your-domain.com/api/compras/sugerencias'
+```

@@ -1,0 +1,294 @@
+---
+title: "Users API — manage company members and invitations"
+sidebarTitle: "Users"
+description: "REST endpoints for user management in Inventory System — list users, update roles and permissions, change user state, and manage invitation tokens. Requires ADMIN role."
+---
+
+The Users API manages the members of your tenant company. Users are authenticated through Neon Auth — each `Usuario` record in the database is linked to a Neon Auth identity via `neonAuthId`. Administrators can list all members, adjust roles and fine-grained permissions, change a user's `estado` (active, suspended, or pending), and remove accounts. An invitation system allows admins to onboard new members by sending tokenized email invitations that recipients accept through a dedicated endpoint.
+
+<Warning>
+  All user management endpoints (`/api/usuarios` and `/api/usuarios/[id]`) require the **ADMIN** role. Requests from users with the `USUARIO` role return `403 Forbidden`. An admin cannot delete their own account — attempting to do so returns `400 Bad Request`.
+</Warning>
+
+## Endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/usuarios` | List all users in the tenant (ADMIN only) |
+| POST | `/api/usuarios` | Create a user record directly (ADMIN only) |
+| GET | `/api/usuarios/[id]` | Get a user by ID (ADMIN only) |
+| PUT | `/api/usuarios/[id]` | Update a user's role, permissions, or state (ADMIN only) |
+| DELETE | `/api/usuarios/[id]` | Delete a user (ADMIN only; cannot delete self) |
+| POST | `/api/invitaciones` | Send an invitation email to a new member |
+| POST | `/api/invitaciones/aceptar` | Accept an invitation using a token |
+| GET | `/api/invitaciones/validar` | Validate an invitation token before rendering the accept UI |
+| GET | `/api/empresa/usuarios` | List all users in the company including pending members |
+
+---
+
+## GET /api/usuarios
+
+Returns all `Usuario` records for the tenant, ordered by creation date descending. Each record exposes `id`, `email`, `nombre`, `rol`, `estado`, and `creadoEn`.
+
+### Response fields
+
+<ResponseField name="id" type="string">
+  Internal user UUID (cuid).
+</ResponseField>
+
+<ResponseField name="email" type="string">
+  User email address, synchronized from Neon Auth.
+</ResponseField>
+
+<ResponseField name="nombre" type="string">
+  Display name.
+</ResponseField>
+
+<ResponseField name="rol" type="string">
+  Role assigned to the user: `ADMIN` or `USUARIO`.
+</ResponseField>
+
+<ResponseField name="estado" type="string">
+  Account state: `PENDIENTE`, `ACTIVO`, or `SUSPENDIDO`.
+</ResponseField>
+
+<ResponseField name="creadoEn" type="string">
+  ISO 8601 timestamp of user record creation.
+</ResponseField>
+
+```bash
+curl -b 'session=...' \
+  'https://your-domain.com/api/usuarios'
+```
+
+---
+
+## POST /api/usuarios
+
+Creates a `Usuario` record directly in the database under the tenant. This is intended for administrative provisioning; the created account starts with a placeholder Neon Auth ID and must complete the Neon Auth sign-in flow to become fully active. Requires **ADMIN** role. Returns the created user (HTTP 201).
+
+### Request body
+
+<ParamField body="email" type="string" required>
+  User email address. Must be unique across the system.
+</ParamField>
+
+<ParamField body="nombre" type="string" required>
+  Display name for the user.
+</ParamField>
+
+<ParamField body="rol" type="string">
+  Role to assign: `ADMIN` or `USUARIO`. Defaults to `USUARIO` if omitted or unrecognized.
+</ParamField>
+
+<ParamField body="permisos" type="array">
+  Array of `Permiso` enum values to grant. Unrecognized values are silently filtered out. Accepted values: `VER_ANALISIS`, `EXPORTAR_REPORTES`, `REGISTRAR_MOVIMIENTOS`, `REALIZAR_VENTAS`, `AGREGAR_STOCK`, `DESCONTAR_STOCK`.
+</ParamField>
+
+### Response fields
+
+<ResponseField name="id" type="string">Assigned user ID (cuid).</ResponseField>
+<ResponseField name="email" type="string">Email address.</ResponseField>
+<ResponseField name="nombre" type="string">Display name.</ResponseField>
+<ResponseField name="rol" type="string">Assigned role.</ResponseField>
+<ResponseField name="estado" type="string">Initial state: `PENDIENTE`.</ResponseField>
+<ResponseField name="permisos" type="array">Granted permissions.</ResponseField>
+<ResponseField name="creadoEn" type="string">Creation timestamp (ISO 8601).</ResponseField>
+
+```bash
+curl -b 'session=...' \
+  -X POST 'https://your-domain.com/api/usuarios' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "email": "nuevo@empresa.co",
+    "nombre": "Laura Gómez",
+    "rol": "USUARIO",
+    "permisos": ["VER_ANALISIS", "REALIZAR_VENTAS"]
+  }'
+```
+
+---
+
+## GET /api/usuarios/[id]
+
+Returns a single user by their internal ID. The lookup is scoped to the tenant. Returns `404` if the user does not exist within the company. Requires **ADMIN** role.
+
+### Path parameters
+
+<ParamField path="id" type="string" required>
+  User UUID (cuid).
+</ParamField>
+
+### Response fields
+
+<ResponseField name="id" type="string">User ID.</ResponseField>
+<ResponseField name="email" type="string">Email address.</ResponseField>
+<ResponseField name="nombre" type="string">Display name.</ResponseField>
+<ResponseField name="rol" type="string">Assigned role.</ResponseField>
+<ResponseField name="estado" type="string">Account state.</ResponseField>
+<ResponseField name="permisos" type="array">Array of granted `Permiso` values.</ResponseField>
+<ResponseField name="creadoEn" type="string">Creation timestamp (ISO 8601).</ResponseField>
+
+```bash
+curl -b 'session=...' \
+  'https://your-domain.com/api/usuarios/clxxxxxxxxxxxxxxxxxxxxxxx'
+```
+
+---
+
+## PUT /api/usuarios/[id]
+
+Updates a user's profile, role, permissions, or account state. Only the fields provided in the body are changed. Permission changes are validated against the known `Permiso` enum — unknown values are silently dropped. Requires **ADMIN** role. The full updated user object is returned.
+
+### Path parameters
+
+<ParamField path="id" type="string" required>
+  User UUID (cuid).
+</ParamField>
+
+### Request body
+
+<ParamField body="nombre" type="string">
+  Updated display name.
+</ParamField>
+
+<ParamField body="rol" type="string">
+  Updated role: `ADMIN` or `USUARIO`. Other values are ignored.
+</ParamField>
+
+<ParamField body="permisos" type="array">
+  Replacement permissions array. Accepted values: `VER_ANALISIS`, `EXPORTAR_REPORTES`, `REGISTRAR_MOVIMIENTOS`, `REALIZAR_VENTAS`, `AGREGAR_STOCK`, `DESCONTAR_STOCK`.
+</ParamField>
+
+<ParamField body="estado" type="string">
+  Updated account state: `PENDIENTE`, `ACTIVO`, or `SUSPENDIDO`. Use `SUSPENDIDO` to block a user's access without deleting their record.
+</ParamField>
+
+```bash
+curl -b 'session=...' \
+  -X PUT 'https://your-domain.com/api/usuarios/clxxxxxxxxxxxxxxxxxxxxxxx' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "estado": "SUSPENDIDO",
+    "permisos": []
+  }'
+```
+
+---
+
+## DELETE /api/usuarios/[id]
+
+Permanently deletes a user from the tenant. The requesting admin cannot delete their own account — that attempt returns `400 Bad Request`. The operation validates that the target user belongs to the same company before deleting. Returns `{ "ok": true }` on success. Requires **ADMIN** role.
+
+### Path parameters
+
+<ParamField path="id" type="string" required>
+  User UUID (cuid) of the account to delete.
+</ParamField>
+
+```bash
+curl -b 'session=...' \
+  -X DELETE 'https://your-domain.com/api/usuarios/clxxxxxxxxxxxxxxxxxxxxxxx'
+```
+
+---
+
+## POST /api/invitaciones
+
+Sends a tokenized invitation email to a new member. The invitation record is created with `estado: PENDIENTE` and an expiry timestamp. The token is embedded in the email link and used to accept the invitation.
+
+### Request body
+
+<ParamField body="email" type="string" required>
+  Email address of the person being invited.
+</ParamField>
+
+<ParamField body="rol" type="string">
+  Role to pre-assign when the invitation is accepted: `ADMIN` or `USUARIO`. Defaults to `USUARIO`.
+</ParamField>
+
+```bash
+curl -b 'session=...' \
+  -X POST 'https://your-domain.com/api/invitaciones' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "email": "nuevo-miembro@empresa.co",
+    "rol": "USUARIO"
+  }'
+```
+
+---
+
+## POST /api/invitaciones/aceptar
+
+Accepts a pending invitation using the token received in the invitation email. On success, the invitation's `estado` is set to `ACEPTADA` and the corresponding `Usuario` record is activated or created.
+
+### Request body
+
+<ParamField body="token" type="string" required>
+  Unique invitation token from the email link.
+</ParamField>
+
+```bash
+curl -X POST 'https://your-domain.com/api/invitaciones/aceptar' \
+  -H 'Content-Type: application/json' \
+  -d '{ "token": "clyyyyyyyyyyyyyyyyyyyyy" }'
+```
+
+---
+
+## GET /api/invitaciones/validar
+
+Validates an invitation token and returns its metadata before the accept form is rendered. Returns `400` for an expired or already-used token.
+
+### Query parameters
+
+<ParamField query="token" type="string" required>
+  Invitation token to validate.
+</ParamField>
+
+### Response fields
+
+<ResponseField name="email" type="string">Email address the invitation was sent to.</ResponseField>
+<ResponseField name="rol" type="string">Role that will be assigned upon acceptance.</ResponseField>
+<ResponseField name="expiraEn" type="string">ISO 8601 expiry timestamp.</ResponseField>
+<ResponseField name="empresa" type="object">Partial company object containing `nombre`.</ResponseField>
+
+```bash
+curl 'https://your-domain.com/api/invitaciones/validar?token=clyyyyyyyyyyyyyyyyyyyyy'
+```
+
+---
+
+## GET /api/empresa/usuarios
+
+Returns all users in the current company including those with `PENDIENTE` state, intended for admin dashboards that need to display team membership including pending invitees.
+
+### Response fields
+
+<ResponseField name="id" type="string">User ID.</ResponseField>
+<ResponseField name="email" type="string">Email address.</ResponseField>
+<ResponseField name="nombre" type="string">Display name.</ResponseField>
+<ResponseField name="rol" type="string">Assigned role.</ResponseField>
+<ResponseField name="estado" type="string">Account state: `PENDIENTE`, `ACTIVO`, or `SUSPENDIDO`.</ResponseField>
+<ResponseField name="creadoEn" type="string">Creation timestamp (ISO 8601).</ResponseField>
+
+```bash
+curl -b 'session=...' \
+  'https://your-domain.com/api/empresa/usuarios'
+```
+
+---
+
+## Permiso enum values
+
+The following permission values are recognized by the system. They can be granted to any user regardless of role and control access to specific features in the UI and API.
+
+| Value | Description |
+|-------|-------------|
+| `VER_ANALISIS` | Access the analytics dashboard (`GET /api/analisis`). |
+| `EXPORTAR_REPORTES` | Download Excel reports (`GET /api/analisis/exportar`, `/api/auditoria/exportar`). |
+| `REGISTRAR_MOVIMIENTOS` | Create manual stock movements. |
+| `REALIZAR_VENTAS` | Create sales and quotations. |
+| `AGREGAR_STOCK` | Increase product stock quantities. |
+| `DESCONTAR_STOCK` | Decrease product stock quantities. |

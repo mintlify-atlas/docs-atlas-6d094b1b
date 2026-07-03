@@ -1,0 +1,203 @@
+---
+title: "Environment variables reference for Inventory System"
+sidebarTitle: "Environment Variables"
+description: "Complete reference of all environment variables required and optional for running Inventory System — database, auth, email, rate limiting, and admin configuration."
+---
+
+Inventory System is configured entirely through environment variables. Copy `.env.example` to `.env` at the project root and fill in the values described below before running the development server or deploying to production. Variables marked **required** must be present at startup — the application will fail to connect to the database or authenticate users without them. Variables marked **optional** enable additional features but the system runs without them.
+
+---
+
+## Database
+
+Neon Postgres requires two separate connection strings: a pooled URL for application runtime (used by `@prisma/adapter-neon` via WebSockets) and an unpooled direct URL for the Prisma CLI and migrations (which require full SQL session support).
+
+<ParamField path="DATABASE_URL" type="string" required>
+  Pooled PostgreSQL connection string used by the application at runtime. This is the connection provided by Neon's PgBouncer pooler. It is set as the `url` in `prisma/schema.prisma` and used by `@prisma/adapter-neon` to open WebSocket connections inside Vercel's serverless environment.
+
+  ```
+  DATABASE_URL="postgresql://user:pass@ep-xxxx-pooler.us-east-2.aws.neon.tech/dbname?sslmode=require"
+  ```
+</ParamField>
+
+<ParamField path="DATABASE_URL_UNPOOLED" type="string" required>
+  Direct (non-pooled) PostgreSQL connection string. Set as the `directUrl` in `prisma/schema.prisma`. Used exclusively by `prisma migrate deploy`, `prisma db push`, and the Neon adapter when a direct session is needed. Never use this URL in application code at runtime.
+
+  ```
+  DATABASE_URL_UNPOOLED="postgresql://user:pass@ep-xxxx.us-east-2.aws.neon.tech/dbname?sslmode=require"
+  ```
+</ParamField>
+
+---
+
+## Authentication (Neon Auth)
+
+Inventory System uses Neon Auth (`@neondatabase/auth`) instead of a traditional NextAuth provider. The following variables connect the application to your Neon Auth deployment and secure its cookies and webhooks.
+
+<ParamField path="NEXTAUTH_SECRET" type="string" required>
+  A random, secret string of at least 32 characters used to sign and verify JWTs issued by Neon Auth. Generate one with `openssl rand -base64 32`. Keep this value secret — rotating it will invalidate all active sessions.
+
+  ```
+  NEXTAUTH_SECRET="a8f3k2p9x7m1q5n0r4j6h2w8t3y7b1e0"
+  ```
+</ParamField>
+
+<ParamField path="NEXTAUTH_URL" type="string" required>
+  The canonical public URL of the application, including scheme and port. Used by Neon Auth for redirect URLs and CORS validation. Set to `http://localhost:3000` locally and your Vercel deployment URL in production.
+
+  ```
+  NEXTAUTH_URL="http://localhost:3000"
+  ```
+</ParamField>
+
+<ParamField path="NEXT_PUBLIC_BASE_URL" type="string" required>
+  The public base URL exposed to client-side code (browser). This is used when constructing absolute URLs in the frontend, such as invitation links and email confirmation redirects. Must match `NEXTAUTH_URL` in most deployments.
+
+  ```
+  NEXT_PUBLIC_BASE_URL="http://localhost:3000"
+  ```
+</ParamField>
+
+<ParamField path="NEON_AUTH_BASE_URL" type="string" required>
+  The base URL of your Neon Auth service, found in the Neon Console under **Auth → Settings**. It takes the form `https://<project-id>.neonauth.tech/<dbname>/auth`. All Neon Auth SDK calls are routed through this URL.
+
+  ```
+  NEON_AUTH_BASE_URL="https://ep-xxxx.us-east-2.aws.neon.tech/neondb/auth"
+  ```
+</ParamField>
+
+<ParamField path="NEON_AUTH_COOKIE_SECRET" type="string" required>
+  Secret used by the Neon Auth SDK to sign the session cookie stored in the browser. Must be a long, random string. Generate one independently of `NEXTAUTH_SECRET`.
+
+  ```
+  NEON_AUTH_COOKIE_SECRET="z9y8x7w6v5u4t3s2r1q0p9o8n7m6l5k4"
+  ```
+</ParamField>
+
+<ParamField path="NEON_WEBHOOK_SECRET" type="string" required>
+  Secret used to verify the HMAC signature on webhook payloads sent by Neon Auth to `POST /api/auth/webhook`. Copy this value from the Neon Console webhook configuration. If this value is wrong, user-sync webhooks will be rejected with a 401.
+
+  ```
+  NEON_WEBHOOK_SECRET="whsec_xxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  ```
+</ParamField>
+
+---
+
+## Admin Configuration
+
+These variables control automatic role promotion at sign-in. When a verified user's email matches one of these addresses, the system upgrades their `Rol` to the corresponding level without any manual action from an existing admin.
+
+<ParamField path="SUPER_ADMIN_EMAIL" type="string" required>
+  The email address that will be automatically promoted to `SUPER_ADMIN` role on first sign-in. There can only be one `SUPER_ADMIN` address. This user can manage all companies and users across the entire platform.
+
+  ```
+  SUPER_ADMIN_EMAIL="platform-owner@example.com"
+  ```
+</ParamField>
+
+<ParamField path="ADMIN_EMAILS" type="string">
+  A comma-separated list of email addresses that will be automatically promoted to `ADMIN` role on sign-in. Useful for pre-approving team members who manage specific companies without granting full platform access.
+
+  ```
+  ADMIN_EMAILS="alice@example.com,bob@example.com"
+  ```
+</ParamField>
+
+---
+
+## Email (Resend)
+
+Transactional emails — such as invitation links and password reset messages — are sent via [Resend](https://resend.com). These variables are optional; if omitted, email-dependent features will be disabled but the rest of the application continues to work.
+
+<ParamField path="RESEND_API_KEY" type="string">
+  API key for the Resend transactional email service. Create one in the Resend dashboard under **API Keys**. Without this key, no outbound emails will be sent.
+
+  ```
+  RESEND_API_KEY="re_xxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  ```
+</ParamField>
+
+<ParamField path="EMAIL_FROM" type="string">
+  The sender address displayed in outbound transactional emails. Must be a verified domain or address in your Resend account.
+
+  ```
+  EMAIL_FROM="noreply@yourdomain.com"
+  ```
+</ParamField>
+
+---
+
+## Rate Limiting (Upstash Redis)
+
+The middleware applies a sliding-window rate limit of 5 POST requests per minute per IP across all mutating API endpoints. Upstash Redis provides a distributed, serverless-compatible store for this counter. Both variables must be set together — providing only one has no effect.
+
+<ParamField path="UPSTASH_REDIS_REST_URL" type="string">
+  The REST API URL for your Upstash Redis database. Found in the Upstash Console under **Database → REST API**.
+
+  ```
+  UPSTASH_REDIS_REST_URL="https://us1-xxxx-xxxx.upstash.io"
+  ```
+</ParamField>
+
+<ParamField path="UPSTASH_REDIS_REST_TOKEN" type="string">
+  The REST API token that authenticates requests to Upstash Redis. Found in the same panel as `UPSTASH_REDIS_REST_URL`.
+
+  ```
+  UPSTASH_REDIS_REST_TOKEN="AXxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  ```
+</ParamField>
+
+<Note>
+  Upstash Redis is **optional**. When `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are absent, the middleware falls back to an in-memory `Map` for rate limiting. This fallback works correctly for local development and single-instance deployments, but it does not share state across multiple Vercel serverless function instances. Configure Upstash Redis for any production deployment that may run more than one instance concurrently.
+</Note>
+
+---
+
+## Complete `.env` Example
+
+The block below shows every variable with placeholder values. Copy it as a starting point and replace each placeholder with your real credentials.
+
+```bash
+# ──────────────────────────────────────────────
+# Database (Neon Postgres)
+# ──────────────────────────────────────────────
+
+# Pooled connection — used by the app at runtime
+DATABASE_URL="postgresql://user:pass@ep-xxxx-pooler.us-east-2.aws.neon.tech/dbname?sslmode=require"
+
+# Direct connection — used by Prisma CLI and migrations only
+DATABASE_URL_UNPOOLED="postgresql://user:pass@ep-xxxx.us-east-2.aws.neon.tech/dbname?sslmode=require"
+
+# ──────────────────────────────────────────────
+# Authentication (Neon Auth)
+# ──────────────────────────────────────────────
+
+NEXTAUTH_SECRET="replace-with-a-random-32-character-string"
+NEXTAUTH_URL="http://localhost:3000"
+NEXT_PUBLIC_BASE_URL="http://localhost:3000"
+NEON_AUTH_BASE_URL="https://ep-xxxx.us-east-2.aws.neon.tech/neondb/auth"
+NEON_AUTH_COOKIE_SECRET="replace-with-another-random-secret"
+NEON_WEBHOOK_SECRET="whsec_replace-with-your-webhook-secret"
+
+# ──────────────────────────────────────────────
+# Admin Configuration
+# ──────────────────────────────────────────────
+
+SUPER_ADMIN_EMAIL="platform-owner@example.com"
+ADMIN_EMAILS="alice@example.com,bob@example.com"
+
+# ──────────────────────────────────────────────
+# Email — Resend (optional)
+# ──────────────────────────────────────────────
+
+RESEND_API_KEY="re_xxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+EMAIL_FROM="noreply@yourdomain.com"
+
+# ──────────────────────────────────────────────
+# Rate Limiting — Upstash Redis (optional)
+# ──────────────────────────────────────────────
+
+UPSTASH_REDIS_REST_URL="https://us1-xxxx-xxxx.upstash.io"
+UPSTASH_REDIS_REST_TOKEN="AXxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+```

@@ -1,0 +1,236 @@
+---
+title: "Suppliers API — manage vendor records"
+sidebarTitle: "Suppliers"
+description: "REST endpoints for supplier management in Inventory System — list, create, update, and delete suppliers linked to purchase orders."
+---
+
+The Suppliers API manages the vendor directory for your tenant. Each supplier record stores contact information and is linked to one or more purchase orders. Suppliers can be soft-deactivated via the `activo` flag without losing historical order data. Attempting to delete a supplier that has associated purchase orders will return a `409 Conflict` error to preserve data integrity.
+
+Read access (GET) is available to any active tenant member. All write operations — creating, updating, and deleting suppliers — require the **ADMIN** role.
+
+## Endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/proveedores` | List all suppliers for the tenant |
+| POST | `/api/proveedores` | Create a new supplier |
+| GET | `/api/proveedores/[id]` | Get a supplier by ID |
+| PUT | `/api/proveedores/[id]` | Update a supplier |
+| DELETE | `/api/proveedores/[id]` | Delete a supplier |
+
+---
+
+## GET /api/proveedores
+
+Returns all suppliers belonging to the authenticated user's tenant, ordered alphabetically by name. The default limit is 200 records.
+
+### Query parameters
+
+<ParamField query="activo" type="boolean">
+  When provided, filters suppliers by their active status. Pass `true` to list only active suppliers or `false` to list deactivated ones.
+</ParamField>
+
+<ParamField query="search" type="string">
+  Case-insensitive substring search across supplier names.
+</ParamField>
+
+### Response fields
+
+Returns an array of `Proveedor` objects.
+
+<ResponseField name="id" type="number">
+  Unique supplier ID.
+</ResponseField>
+
+<ResponseField name="nombre" type="string">
+  Supplier name.
+</ResponseField>
+
+<ResponseField name="nit" type="string | null">
+  Tax identification number (NIT). Optional.
+</ResponseField>
+
+<ResponseField name="contacto" type="string | null">
+  Primary contact person name. Optional.
+</ResponseField>
+
+<ResponseField name="telefono" type="string | null">
+  Contact phone number. Optional.
+</ResponseField>
+
+<ResponseField name="email" type="string | null">
+  Contact email address. Optional.
+</ResponseField>
+
+<ResponseField name="direccion" type="string | null">
+  Physical address. Optional.
+</ResponseField>
+
+<ResponseField name="activo" type="boolean">
+  Whether the supplier is currently active. Defaults to `true` on creation.
+</ResponseField>
+
+<ResponseField name="creadoEn" type="string">
+  ISO 8601 timestamp of when the supplier record was created.
+</ResponseField>
+
+```bash
+curl -b 'session=...' \
+  'https://your-domain.com/api/proveedores?activo=true'
+```
+
+---
+
+## POST /api/proveedores
+
+Creates a new supplier record scoped to the authenticated user's tenant. Requires **ADMIN** role. Returns the created `Proveedor` (HTTP 201).
+
+### Request body
+
+<ParamField body="nombre" type="string" required>
+  Supplier name. Cannot be empty.
+</ParamField>
+
+<ParamField body="nit" type="string">
+  Tax identification number.
+</ParamField>
+
+<ParamField body="contacto" type="string">
+  Primary contact person's name.
+</ParamField>
+
+<ParamField body="telefono" type="string">
+  Phone number.
+</ParamField>
+
+<ParamField body="email" type="string">
+  Email address.
+</ParamField>
+
+<ParamField body="direccion" type="string">
+  Physical address.
+</ParamField>
+
+### Response fields
+
+<ResponseField name="id" type="number">Assigned supplier ID.</ResponseField>
+<ResponseField name="nombre" type="string">Supplier name.</ResponseField>
+<ResponseField name="nit" type="string | null">Tax ID.</ResponseField>
+<ResponseField name="contacto" type="string | null">Contact person.</ResponseField>
+<ResponseField name="telefono" type="string | null">Phone number.</ResponseField>
+<ResponseField name="email" type="string | null">Email address.</ResponseField>
+<ResponseField name="direccion" type="string | null">Address.</ResponseField>
+<ResponseField name="activo" type="boolean">Active flag, always `true` on creation.</ResponseField>
+<ResponseField name="creadoEn" type="string">Creation timestamp (ISO 8601).</ResponseField>
+
+```bash
+curl -b 'session=...' \
+  -X POST 'https://your-domain.com/api/proveedores' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "nombre": "Distribuidora Nacional S.A.",
+    "nit": "900123456-1",
+    "contacto": "Carlos Mejía",
+    "telefono": "3001234567",
+    "email": "ventas@disnacional.co",
+    "direccion": "Cra 15 #45-20, Bogotá"
+  }'
+```
+
+---
+
+## GET /api/proveedores/[id]
+
+Returns a single supplier by its numeric ID. The record is scoped to the tenant — requesting an ID from a different company returns `404`.
+
+### Path parameters
+
+<ParamField path="id" type="number" required>
+  Numeric supplier ID.
+</ParamField>
+
+### Response fields
+
+<ResponseField name="id" type="number">Supplier ID.</ResponseField>
+<ResponseField name="nombre" type="string">Supplier name.</ResponseField>
+<ResponseField name="nit" type="string | null">Tax ID.</ResponseField>
+<ResponseField name="contacto" type="string | null">Contact person.</ResponseField>
+<ResponseField name="telefono" type="string | null">Phone number.</ResponseField>
+<ResponseField name="email" type="string | null">Email address.</ResponseField>
+<ResponseField name="direccion" type="string | null">Address.</ResponseField>
+<ResponseField name="activo" type="boolean">Whether the supplier is active.</ResponseField>
+<ResponseField name="creadoEn" type="string">Creation timestamp (ISO 8601).</ResponseField>
+
+```bash
+curl -b 'session=...' \
+  'https://your-domain.com/api/proveedores/7'
+```
+
+---
+
+## PUT /api/proveedores/[id]
+
+Updates an existing supplier record. Only fields present in the request body are applied — omitted fields are left unchanged. Requires **ADMIN** role.
+
+### Path parameters
+
+<ParamField path="id" type="number" required>
+  Numeric supplier ID.
+</ParamField>
+
+### Request body
+
+<ParamField body="nombre" type="string">
+  Updated supplier name. Cannot be set to an empty string.
+</ParamField>
+
+<ParamField body="nit" type="string">
+  Updated tax ID. Pass an empty string to clear the value.
+</ParamField>
+
+<ParamField body="contacto" type="string">
+  Updated contact person name.
+</ParamField>
+
+<ParamField body="telefono" type="string">
+  Updated phone number.
+</ParamField>
+
+<ParamField body="email" type="string">
+  Updated email address.
+</ParamField>
+
+<ParamField body="direccion" type="string">
+  Updated address.
+</ParamField>
+
+<ParamField body="activo" type="boolean">
+  Set to `false` to deactivate the supplier without deleting the record.
+</ParamField>
+
+```bash
+curl -b 'session=...' \
+  -X PUT 'https://your-domain.com/api/proveedores/7' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "telefono": "3109876543",
+    "activo": false
+  }'
+```
+
+---
+
+## DELETE /api/proveedores/[id]
+
+Permanently deletes a supplier. The operation is blocked with a `409 Conflict` response if the supplier has any associated purchase orders. Requires **ADMIN** role. Returns `{ "ok": true }` on success.
+
+### Path parameters
+
+<ParamField path="id" type="number" required>
+  Numeric supplier ID.
+</ParamField>
+
+```bash
+curl -b 'session=...' \
+  -X DELETE 'https://your-domain.com/api/proveedores/7'
+```

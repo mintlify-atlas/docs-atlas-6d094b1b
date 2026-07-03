@@ -1,0 +1,132 @@
+{
+  "projectType": "saas",
+  "projectName": "Inventory System",
+  "projectDescription": "A multi-tenant SaaS inventory management system built with Next.js, featuring product tracking, sales, purchase orders, quotes, analytics, and role-based access control.",
+  "theme": "luma",
+  "primaryColor": "#2563EB",
+  "lightColor": "#EFF6FF",
+  "darkColor": "#1E3A8A",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "environment-variables"
+            ]
+          },
+          {
+            "group": "Core Features",
+            "pages": [
+              "features/products",
+              "features/inventory-movements",
+              "features/sales-and-quotes",
+              "features/purchase-orders",
+              "features/analytics",
+              "features/notifications"
+            ]
+          },
+          {
+            "group": "Access Control",
+            "pages": [
+              "access/authentication",
+              "access/roles-and-permissions",
+              "access/multi-tenancy"
+            ]
+          },
+          {
+            "group": "Deployment",
+            "pages": [
+              "deployment/vercel",
+              "deployment/docker",
+              "deployment/database"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Overview",
+            "pages": [
+              "api/overview",
+              "api/authentication"
+            ]
+          },
+          {
+            "group": "Resources",
+            "pages": [
+              "api/products",
+              "api/categories",
+              "api/movements",
+              "api/sales",
+              "api/quotes",
+              "api/purchase-orders",
+              "api/suppliers",
+              "api/customers",
+              "api/users",
+              "api/analytics"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Multi-tenant architecture: each company (Empresa) is fully isolated",
+    "Product catalog with categories, auto-generated codes, and price history",
+    "Inventory movement tracking (entries and exits) with audit log",
+    "Sales terminal with shopping cart and quick-sell mode",
+    "Quotes (cotizaciones) with stock reservation and conversion to sales",
+    "Purchase orders (órdenes de compra) with PDF generation",
+    "Analytics dashboard with charts for daily sales, stock distribution, and top movers",
+    "Role-based access control: SUPER_ADMIN, ADMIN, USUARIO with granular permissions",
+    "User invitation flow via email with token-based acceptance",
+    "Neon Auth integration for authentication (serverless-native)",
+    "Rate limiting via Upstash Redis with in-memory fallback",
+    "Excel/CSV product import and report export",
+    "Notification system for low stock, expiring quotes, and user events",
+    "Docker and Vercel deployment support"
+  ],
+  "publicApiSurface": [
+    "GET/POST /api/productos",
+    "GET/PUT/DELETE /api/productos/[id]",
+    "POST /api/productos/importar",
+    "GET /api/productos/plantilla",
+    "POST /api/productos/bulk-delete",
+    "GET/POST /api/categorias",
+    "GET/PUT/DELETE /api/categorias/[id]",
+    "GET/POST /api/movimientos",
+    "POST /api/movimientos/bulk-delete",
+    "GET/POST /api/ventas",
+    "POST /api/ventas/[id]/cancelar",
+    "GET/POST /api/cotizaciones",
+    "POST /api/cotizaciones/[id]/convertir",
+    "POST /api/cotizaciones/[id]/cancelar",
+    "GET/POST /api/ordenes-compra",
+    "GET/PUT/DELETE /api/ordenes-compra/[id]",
+    "POST /api/ordenes-compra/[id]/recibir",
+    "POST /api/ordenes-compra/[id]/cancelar",
+    "GET /api/pdf/orden-compra/[id]",
+    "GET/POST /api/proveedores",
+    "GET/PUT/DELETE /api/proveedores/[id]",
+    "GET/POST /api/clientes",
+    "GET/PUT/DELETE /api/clientes/[id]",
+    "GET /api/analisis",
+    "GET /api/analisis/exportar",
+    "GET/POST /api/usuarios",
+    "GET/PUT/DELETE /api/usuarios/[id]",
+    "POST /api/invitaciones",
+    "POST /api/invitaciones/aceptar",
+    "GET/POST /api/notificaciones",
+    "PATCH /api/notificaciones/[id]",
+    "POST /api/notificaciones/marcar-todas",
+    "GET/PUT /api/empresa/configuracion",
+    "POST /api/webhooks/neon"
+  ]
+}

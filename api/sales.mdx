@@ -1,0 +1,138 @@
+---
+title: "Sales API — create and manage sale records"
+sidebarTitle: "Sales"
+description: "REST endpoints for sales in Inventory System — list sales, create a sale with line items, and cancel a sale. Each sale automatically creates inventory exit movements."
+---
+
+A sale (`Venta`) represents a confirmed transaction where one or more products leave the inventory. When a sale is created, the API executes a pessimistic-locked database transaction that validates available stock (physical quantity minus any quantities currently reserved by active quotes), decrements each product's `cantidad`, and creates a `salida` movement per line item — all atomically. Sales are immutable after creation; the only post-creation operation is cancellation, which is restricted to the same calendar day and requires ADMIN privileges.
+
+## Endpoints
+
+| Method | Path | Description | Auth required |
+|--------|------|-------------|---------------|
+| POST | `/api/ventas` | Create a new sale | `REALIZAR_VENTAS` permission or ADMIN |
+| POST | `/api/ventas/[id]/cancelar` | Cancel a sale (same-day only) | ADMIN |
+
+<Note>
+  A `GET /api/ventas` listing endpoint is not yet exposed as a standalone route. Sales data is available through the analytics endpoint (`GET /api/analisis`) and the individual sale records stored in the database.
+</Note>
+
+---
+
+## POST /api/ventas
+
+Creates a sale with one or more line items. The entire operation runs inside a single database transaction with row-level locks on the affected products to prevent overselling under concurrent load. Stock availability is calculated as `producto.cantidad − reservado_en_cotizaciones` and validated inside the transaction (TOCTOU-safe).
+
+If the same `productoId` appears more than once in the `items` array, quantities are consolidated before processing.
+
+<ParamField body="items" type="object[]" required>
+  Array of line items. Must contain at least one item.
+</ParamField>
+
+<ParamField body="items[].productoId" type="number" required>
+  ID of the product being sold. Must belong to the authenticated user's company.
+</ParamField>
+
+<ParamField body="items[].cantidad" type="number" required>
+  Quantity being sold. Must be a positive integer.
+</ParamField>
+
+<ParamField body="clienteId" type="number">
+  Optional ID of the customer (from the `Cliente` table). If omitted, the sale is recorded as anonymous.
+</ParamField>
+
+<ParamField body="notas" type="string">
+  Optional free-text notes attached to the sale record.
+</ParamField>
+
+```bash
+curl -X POST "https://your-domain.com/api/ventas" \
+  -H "Content-Type: application/json" \
+  -H "Cookie: <session-cookie>" \
+  -d '{
+    "items": [
+      { "productoId": 42, "cantidad": 3 },
+      { "productoId": 17, "cantidad": 1 }
+    ],
+    "clienteId": 8,
+    "notas": "Venta mostrador — cliente frecuente"
+  }'
+```
+
+Returns the created `Venta` object with HTTP `201 Created`, including embedded `items` with product details.
+
+**Response fields**
+
+<ResponseField name="id" type="number">Unique sale identifier.</ResponseField>
+<ResponseField name="total" type="number">Sum of all line item subtotals (`precioUnitario × cantidad`).</ResponseField>
+<ResponseField name="vendedorId" type="string | null">ID of the user who recorded the sale.</ResponseField>
+<ResponseField name="clienteId" type="number | null">ID of the associated customer, or `null`.</ResponseField>
+<ResponseField name="notas" type="string | null">Notes attached to the sale.</ResponseField>
+<ResponseField name="creadoEn" type="string">ISO 8601 creation timestamp.</ResponseField>
+<ResponseField name="canceladaEn" type="string | null">`null` for active sales; set to an ISO 8601 timestamp when cancelled.</ResponseField>
+<ResponseField name="canceladaPorId" type="string | null">ID of the admin who cancelled the sale, or `null`.</ResponseField>
+<ResponseField name="motivoCancelacion" type="string | null">Reason provided at cancellation time, or `null`.</ResponseField>
+<ResponseField name="empresaId" type="string">Company tenant identifier.</ResponseField>
+<ResponseField name="items" type="ItemVenta[]">Array of line items (see below).</ResponseField>
+
+Each `ItemVenta` in `items`:
+
+<ResponseField name="id" type="number">Line item identifier.</ResponseField>
+<ResponseField name="ventaId" type="number">Parent sale ID.</ResponseField>
+<ResponseField name="productoId" type="number">Product ID.</ResponseField>
+<ResponseField name="cantidad" type="number">Quantity sold.</ResponseField>
+<ResponseField name="precioUnitario" type="number">Unit price at time of sale (snapshot from `Producto.precio`).</ResponseField>
+<ResponseField name="subtotal" type="number">Computed as `precioUnitario × cantidad`.</ResponseField>
+
+**Error cases**
+
+| Status | Cause |
+|--------|-------|
+| `400` | Empty `items` array, invalid `productoId`, `cantidad` ≤ 0, or insufficient available stock for one or more products. |
+| `401` | No active session. |
+| `403` | User lacks `REALIZAR_VENTAS` permission and is not an ADMIN. |
+| `404` | One or more products not found in the company. |
+| `500` | Unexpected server error. |
+
+---
+
+## POST /api/ventas/[id]/cancelar
+
+Cancels a previously recorded sale. On success, the API marks the sale with `canceladaEn`, `canceladaPorId`, and `motivoCancelacion`, then creates a `entrada` movement per line item to restore stock to each product.
+
+**Restrictions:**
+- Only ADMIN users can cancel sales.
+- The sale must have been created on the **same calendar day** (based on the server's local timezone). Sales from prior days cannot be cancelled through the API.
+- A sale cannot be cancelled more than once.
+
+<Note>
+  Cancellation **does** reverse the inventory movements — an `entrada` is created per line item with the note `"Devolución por cancelación de venta #N"` and the product's `cantidad` is incremented accordingly. The sale record is preserved in history and excluded from sales totals.
+</Note>
+
+<ParamField path="id" type="number" required>
+  The numeric ID of the sale to cancel.
+</ParamField>
+
+<ParamField body="motivo" type="string">
+  Optional reason for the cancellation. Stored in `Venta.motivoCancelacion`. Passed in the request body as `motivo` (note: the field is named `motivo` in the cancel body, stored as `motivoCancelacion` in the database).
+</ParamField>
+
+```bash
+curl -X POST "https://your-domain.com/api/ventas/88/cancelar" \
+  -H "Content-Type: application/json" \
+  -H "Cookie: <session-cookie>" \
+  -d '{ "motivo": "Error de cobro — cliente solicitó devolución" }'
+```
+
+Returns the updated `Venta` object including the `canceladaEn` timestamp and the embedded `items` with product names and codes.
+
+**Error cases**
+
+| Status | Cause |
+|--------|-------|
+| `400` | Sale was created on a previous calendar day and cannot be cancelled. |
+| `401` | No active session. |
+| `403` | Not an ADMIN, or user has no company assigned. |
+| `404` | Sale not found or belongs to a different company. |
+| `409` | Sale has already been cancelled. |
+| `500` | Unexpected server error. |

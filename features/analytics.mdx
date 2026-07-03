@@ -1,0 +1,121 @@
+---
+title: "Analytics and reporting dashboard for inventory data"
+sidebarTitle: "Analytics"
+description: "Inventory System provides a real-time analytics dashboard with daily sales charts, stock distribution, high-rotation products, movement summaries, and Excel/PDF export."
+---
+
+The analytics module aggregates the full state of your inventory and sales data into a single dashboard so you can make informed reorder and pricing decisions. All calculations run on demand against your live Neon Postgres data through `src/lib/analisis.ts`, with no pre-computed summaries to become stale.
+
+## Analytics endpoint
+
+```bash
+GET /api/analisis
+```
+
+A successful response returns a JSON object with the following top-level keys, all scoped to the authenticated user's company:
+
+<CardGroup cols={2}>
+  <Card title="ventasPorDia" icon="chart-line">
+    Array of `VentaDiaria` objects — one entry per day for the last 30 days. Each entry contains `fecha` (ISO date string), `numeroVentas` (count of non-cancelled sales), and `totalIngreso` (sum of sale totals, rounded to the nearest integer).
+  </Card>
+  <Card title="ventasPorCategoria" icon="chart-bar">
+    Top-8 categories ranked by revenue for the last 30 days. Each entry contains `categoria` (name), `unidadesVendidas`, and `ingresoTotal`.
+  </Card>
+  <Card title="distribucionStock" icon="chart-pie">
+    Three-bucket breakdown of all products: `Sin stock` (quantity ≤ 0), `Stock bajo` (quantity ≤ stockMinimo + 2), and `Normal`. Each bucket contains `estado` and `cantidad` (count of products in that state).
+  </Card>
+  <Card title="altaRotacion" icon="arrow-up">
+    Top-10 products by total units sold in the last 30 days (excluding movements linked to cancelled sales). Each entry includes `productoId`, `nombre`, `codigo`, `totalSalidas` (number of movement records), and `cantidadVendida`.
+  </Card>
+  <Card title="stockCritico" icon="triangle-exclamation">
+    Products at or below their minimum stock threshold. Each entry includes `cantidadActual`, `stockMinimo`, `consumoDiarioPromedio`, and `sugerenciaCompra` — the recommended reorder quantity.
+  </Card>
+  <Card title="stockAgotarse" icon="clock">
+    Products projected to run out within 7 days based on average daily consumption over the last 30 days. `diasParaAgotarse` is `null` for products without sales history that are already in the critical zone.
+  </Card>
+  <Card title="sinMovimientos" icon="box">
+    Products with no stock movement in the last 30 days and a positive quantity, sorted by `valorInmovilizado` descending. Highlights slow-moving or forgotten inventory.
+  </Card>
+  <Card title="inventarioGeneral" icon="list">
+    Full product catalog (up to 500 records) with `codigo`, `nombre`, `categoria`, `cantidad`, `stockMinimo`, `precio`, `valorEnStock`, `estado`, and `diasDesdeUltimaActividad`.
+  </Card>
+  <Card title="resumen" icon="calendar">
+    Daily movement summary for the last 30 days: `fecha`, `entradas`, and `salidas` unit counts. Every day in the window is always present, even if counts are zero.
+  </Card>
+</CardGroup>
+
+## Dashboard charts
+
+The analytics dashboard renders the above data using **Recharts** components. The following charts are available:
+
+| Component | Data source | Chart type |
+|---|---|---|
+| `GraficoVentasDiarias` | `ventasPorDia` | Line chart — revenue and order count over time |
+| `GraficoVentasCategoria` | `ventasPorCategoria` | Bar chart — top categories by revenue |
+| `GraficoDistribucionStock` | `distribucionStock` | Pie / donut chart — stock health breakdown |
+| `GraficoAltaRotacion` | `altaRotacion` | Horizontal bar chart — top-10 products by units sold |
+| `GraficoMovimientos` | `resumen` | Stacked bar or area chart — daily entries vs. exits |
+
+## Export
+
+### Analytics export
+
+```bash
+GET /api/analisis/exportar
+```
+
+Returns an `.xlsx` file containing six worksheets: **Resumen**, **Inventario general**, **Por agotarse**, **Sin movimientos**, **Alta rotación**, **Stock crítico**, and **Movimientos diarios**. The filename is timestamped to the `America/Bogota` timezone (e.g. `analisis_inventario_20241120_143022.xlsx`).
+
+Requires the **`EXPORTAR_REPORTES`** permission. Users without it receive a `403` response.
+
+### Audit log export
+
+```bash
+GET /api/auditoria/exportar
+```
+
+Returns an `.xlsx` file of all `Auditoria` events for the company — logins, record creations, updates, and deletions — useful for compliance or internal review purposes.
+
+Also requires the **`EXPORTAR_REPORTES`** permission.
+
+## Required permissions
+
+<Warning>
+The analytics endpoints are permission-gated. Users must be granted the appropriate permissions by an Admin before they can access these routes.
+</Warning>
+
+| Permission | Grants access to |
+|---|---|
+| `VER_ANALISIS` | `GET /api/analisis` — dashboard data |
+| `EXPORTAR_REPORTES` | `GET /api/analisis/exportar` and `GET /api/auditoria/exportar` |
+
+Admins (`ADMIN` and `SUPER_ADMIN` roles) always have access to both endpoints regardless of their explicit permission set.
+
+## Code example — fetch analytics data
+
+```typescript
+const response = await fetch('/api/analisis', {
+  method: 'GET',
+  headers: { 'Content-Type': 'application/json' },
+})
+
+if (!response.ok) {
+  // 403 = missing VER_ANALISIS permission
+  throw new Error(`Analytics fetch failed: ${response.status}`)
+}
+
+const data = await response.json()
+
+// data.ventasPorDia   — VentaDiaria[]
+// data.altaRotacion   — ProductoAltaRotacion[]
+// data.stockCritico   — AlertaStockCritico[]
+// data.distribucionStock — DistribucionStock[]
+// data.sinMovimientos — AlertaSinMovimientos[]
+// data.stockAgotarse  — AlertaStockAgotarse[]
+// data.inventarioGeneral — FilaInventarioGeneral[]
+// data.resumen        — ResumenMovimientos[]
+// data.ventasPorCategoria — CategoriaVentas[]
+
+console.log(`Productos en stock crítico: ${data.stockCritico.length}`)
+console.log(`Ventas hoy: ${data.ventasPorDia.at(-1)?.totalIngreso ?? 0}`)
+```

@@ -1,0 +1,264 @@
+---
+title: "Customers API — manage client records"
+sidebarTitle: "Customers"
+description: "REST endpoints for customer management in Inventory System — create and manage client profiles, retrieve purchase history, and link clients to sales and quotes."
+---
+
+The Customers API manages client profiles for your tenant. Each customer can be linked to sales (`Venta`) and quotations (`Cotizacion`), enabling you to track purchase history per client. The `documento` field is enforced as unique within a tenant, preventing duplicate client records. A dedicated `/historial` sub-resource returns the client's most recent sales and active quotations in a single request, suitable for driving a customer detail panel.
+
+All customer endpoints require an active authenticated session. No ADMIN role is required — any active tenant member can create and manage customers.
+
+## Endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/clientes` | List customers for the tenant |
+| POST | `/api/clientes` | Create a new customer |
+| GET | `/api/clientes/[id]` | Get a customer by ID |
+| PUT | `/api/clientes/[id]` | Update a customer |
+| DELETE | `/api/clientes/[id]` | Delete a customer |
+| GET | `/api/clientes/[id]/historial` | Get purchase history for a customer |
+
+---
+
+## GET /api/clientes
+
+Returns all customers belonging to the authenticated user's tenant. Supports an optional text search across name, document number, email, and phone. Results are ordered by ID descending (newest first). The default limit is 200 records; pass `limite` to adjust it up to a maximum of 500.
+
+### Query parameters
+
+<ParamField query="busqueda" type="string">
+  Case-insensitive search string. Matched against `nombre`, `documento`, `email`, and `telefono` fields.
+</ParamField>
+
+<ParamField query="limite" type="number">
+  Maximum number of results to return. Defaults to `200`; capped at `500`.
+</ParamField>
+
+### Response fields
+
+Returns an array of `Cliente` objects.
+
+<ResponseField name="id" type="number">
+  Unique customer ID.
+</ResponseField>
+
+<ResponseField name="nombre" type="string">
+  Customer full name.
+</ResponseField>
+
+<ResponseField name="documento" type="string | null">
+  National ID or tax document number. Unique within the tenant.
+</ResponseField>
+
+<ResponseField name="email" type="string | null">
+  Customer email address.
+</ResponseField>
+
+<ResponseField name="telefono" type="string | null">
+  Contact phone number.
+</ResponseField>
+
+<ResponseField name="direccion" type="string | null">
+  Physical address.
+</ResponseField>
+
+<ResponseField name="notas" type="string | null">
+  Free-text notes about the customer.
+</ResponseField>
+
+<ResponseField name="creadoEn" type="string">
+  ISO 8601 timestamp of when the customer was created.
+</ResponseField>
+
+```bash
+curl -b 'session=...' \
+  'https://your-domain.com/api/clientes?busqueda=garcia&limite=50'
+```
+
+---
+
+## POST /api/clientes
+
+Creates a new customer record scoped to the tenant. Returns the created `Cliente` (HTTP 201). If `documento` is provided and a customer with the same document already exists in the tenant, the request returns `409 Conflict`.
+
+### Request body
+
+<ParamField body="nombre" type="string" required>
+  Customer full name. Cannot be empty.
+</ParamField>
+
+<ParamField body="documento" type="string">
+  National ID or tax document number. Must be unique within the tenant.
+</ParamField>
+
+<ParamField body="email" type="string">
+  Email address.
+</ParamField>
+
+<ParamField body="telefono" type="string">
+  Phone number.
+</ParamField>
+
+<ParamField body="direccion" type="string">
+  Physical address.
+</ParamField>
+
+<ParamField body="notas" type="string">
+  Free-text internal notes.
+</ParamField>
+
+### Response fields
+
+<ResponseField name="id" type="number">Assigned customer ID.</ResponseField>
+<ResponseField name="nombre" type="string">Customer name.</ResponseField>
+<ResponseField name="documento" type="string | null">Document number.</ResponseField>
+<ResponseField name="email" type="string | null">Email address.</ResponseField>
+<ResponseField name="telefono" type="string | null">Phone number.</ResponseField>
+<ResponseField name="direccion" type="string | null">Address.</ResponseField>
+<ResponseField name="notas" type="string | null">Notes.</ResponseField>
+<ResponseField name="creadoEn" type="string">Creation timestamp (ISO 8601).</ResponseField>
+
+```bash
+curl -b 'session=...' \
+  -X POST 'https://your-domain.com/api/clientes' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "nombre": "Ana Rodríguez",
+    "documento": "1020304050",
+    "email": "ana.rodriguez@example.com",
+    "telefono": "3156789012",
+    "direccion": "Cl 100 #10-50, Medellín",
+    "notas": "Cliente frecuente, prefiere facturas electrónicas"
+  }'
+```
+
+---
+
+## GET /api/clientes/[id]
+
+Returns a single customer by numeric ID. The lookup is scoped to the tenant; a valid ID belonging to a different company returns `404`.
+
+### Path parameters
+
+<ParamField path="id" type="number" required>
+  Numeric customer ID.
+</ParamField>
+
+### Response fields
+
+<ResponseField name="id" type="number">Customer ID.</ResponseField>
+<ResponseField name="nombre" type="string">Customer name.</ResponseField>
+<ResponseField name="documento" type="string | null">Document number.</ResponseField>
+<ResponseField name="email" type="string | null">Email address.</ResponseField>
+<ResponseField name="telefono" type="string | null">Phone number.</ResponseField>
+<ResponseField name="direccion" type="string | null">Address.</ResponseField>
+<ResponseField name="notas" type="string | null">Notes.</ResponseField>
+<ResponseField name="creadoEn" type="string">Creation timestamp (ISO 8601).</ResponseField>
+
+```bash
+curl -b 'session=...' \
+  'https://your-domain.com/api/clientes/15'
+```
+
+---
+
+## PUT /api/clientes/[id]
+
+Updates a customer record. Only fields included in the request body are changed. If `documento` is updated, uniqueness within the tenant is re-validated; providing a document already in use by another customer returns `409 Conflict`.
+
+### Path parameters
+
+<ParamField path="id" type="number" required>
+  Numeric customer ID.
+</ParamField>
+
+### Request body
+
+<ParamField body="nombre" type="string">
+  Updated customer name.
+</ParamField>
+
+<ParamField body="documento" type="string">
+  Updated document number. Must remain unique within the tenant.
+</ParamField>
+
+<ParamField body="email" type="string">
+  Updated email address. Pass `""` or `null` to clear.
+</ParamField>
+
+<ParamField body="telefono" type="string">
+  Updated phone number. Pass `""` or `null` to clear.
+</ParamField>
+
+<ParamField body="direccion" type="string">
+  Updated address. Pass `""` or `null` to clear.
+</ParamField>
+
+<ParamField body="notas" type="string">
+  Updated notes. Pass `""` or `null` to clear.
+</ParamField>
+
+```bash
+curl -b 'session=...' \
+  -X PUT 'https://your-domain.com/api/clientes/15' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "telefono": "3001112233",
+    "notas": "Solicita descuento por volumen"
+  }'
+```
+
+---
+
+## DELETE /api/clientes/[id]
+
+Permanently deletes a customer record. Because `Venta` and `Cotizacion` records use `onDelete: SetNull` on the `clienteId` foreign key, deleting a customer does not cascade-delete their orders — those records are preserved with a `null` client reference.
+
+### Path parameters
+
+<ParamField path="id" type="number" required>
+  Numeric customer ID.
+</ParamField>
+
+```bash
+curl -b 'session=...' \
+  -X DELETE 'https://your-domain.com/api/clientes/15'
+```
+
+---
+
+## GET /api/clientes/[id]/historial
+
+Returns the customer's purchase history — the 20 most recent sales and up to 10 active (PENDIENTE) quotations — alongside aggregate counts of their total sales and quotations. All data is scoped to the tenant.
+
+### Path parameters
+
+<ParamField path="id" type="number" required>
+  Numeric customer ID.
+</ParamField>
+
+### Response fields
+
+<ResponseField name="id" type="number">Customer ID.</ResponseField>
+<ResponseField name="nombre" type="string">Customer name.</ResponseField>
+<ResponseField name="documento" type="string | null">Document number.</ResponseField>
+<ResponseField name="email" type="string | null">Email address.</ResponseField>
+<ResponseField name="telefono" type="string | null">Phone number.</ResponseField>
+<ResponseField name="ventas" type="array">
+  Array of the 20 most recent `Venta` records for this customer, ordered newest first. Each entry includes `id`, `total`, `notas`, `creadoEn`, and `canceladaEn`.
+</ResponseField>
+<ResponseField name="cotizaciones" type="array">
+  Array of up to 10 active (`PENDIENTE`) `Cotizacion` records, ordered newest first.
+</ResponseField>
+<ResponseField name="_count.ventas" type="number">
+  Total number of sales linked to this customer (across all time).
+</ResponseField>
+<ResponseField name="_count.cotizaciones" type="number">
+  Total number of quotations linked to this customer.
+</ResponseField>
+
+```bash
+curl -b 'session=...' \
+  'https://your-domain.com/api/clientes/15/historial'
+```

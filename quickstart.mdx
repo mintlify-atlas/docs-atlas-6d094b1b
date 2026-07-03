@@ -1,47 +1,121 @@
 ---
-title: "Quickstart"
-description: "Begin with a guide on the fastest path to a successful outcome"
+title: "Get started with Inventory System in 5 minutes"
+sidebarTitle: "Quickstart"
+description: "Learn how to install, configure, and run Inventory System locally using Node.js, Prisma, and a Neon Postgres database in under five minutes."
 ---
 
-Describe how someone begins using your product. What is the first thing they need to do? Are there any prerequisites?
-
-A quickstart should take someone from zero to using your product. They'll get a quick win and a sense of what they can accomplish.
+This guide walks you through cloning the repository, pointing it at a Neon Postgres database, running migrations, seeding initial data, and launching the development server. By the end you will have a fully functional local instance of Inventory System with a seeded ADMIN user ready to log in.
 
 ## Prerequisites
 
-Before you begin, you must have:
+Before you begin, make sure you have the following ready:
 
-- Requirement one (for example, Node.js 18+, a free account, an API key)
-- Requirement two (for example, a compatible device, a compatible browser, a compatible operating system)
+- **Node.js 20 or later** — the project targets the Node.js 20 runtime. Run `node -v` to confirm.
+- **A Neon Postgres project** — create one for free at [neon.tech](https://neon.tech). You will need both the pooled (`DATABASE_URL`) and direct (`DATABASE_URL_UNPOOLED`) connection strings from the Neon Console.
+- **Neon Auth configured** — enable Neon Auth in your Neon project and note the `NEON_AUTH_BASE_URL`, `NEON_AUTH_COOKIE_SECRET`, and `NEON_WEBHOOK_SECRET` values from the Auth settings panel.
 
-## Get started
+<Note>
+  Upstash Redis is **optional** for local development. When `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are not set, the middleware automatically falls back to an in-memory rate limiter that works fine for a single local process. See the [Environment Variables](/environment-variables) reference for full details.
+</Note>
+
+## Steps
 
 <Steps>
-  <Step title="Install">
-    Describe how to install your product or sign up.
+  <Step title="Clone the repository and install dependencies">
+    Clone the project and install all Node.js dependencies. The `postinstall` hook runs `prisma generate` automatically, so the Prisma Client is ready as soon as `npm install` completes.
 
     ```bash
-    npm install your-package
+    git clone https://github.com/juadariasmar/inventory_project.git
+    cd inventory_project
+    npm install
     ```
   </Step>
-  <Step title="Configure">
-    Describe any setup or configuration needed before first use.
+
+  <Step title="Configure environment variables">
+    Copy the example environment file to `.env` and fill in your values. At minimum you must supply the six variables listed below — everything else is optional for local development.
 
     ```bash
-    your-cli init
+    cp .env.example .env
+    ```
+
+    Open `.env` in your editor and set:
+
+    ```bash
+    # Neon Postgres — both strings are required
+    DATABASE_URL="postgresql://user:pass@pooler-host/dbname?sslmode=require"
+    DATABASE_URL_UNPOOLED="postgresql://user:pass@direct-host/dbname?sslmode=require"
+
+    # NextAuth / Neon Auth
+    NEXTAUTH_SECRET="replace-with-a-random-32-character-string"
+    NEON_AUTH_BASE_URL="https://your-project.neonauth.tech/dbname/auth"
+    NEON_AUTH_COOKIE_SECRET="replace-with-another-random-secret"
+    NEON_WEBHOOK_SECRET="replace-with-your-neon-webhook-secret"
+    ```
+
+    For the full list of available variables — including email, rate limiting, and admin promotion — see the [Environment Variables](/environment-variables) reference.
+  </Step>
+
+  <Step title="Generate the Prisma Client">
+    Generate the typed Prisma Client from `prisma/schema.prisma`. This step is already run by `postinstall`, but re-run it any time you modify the schema.
+
+    ```bash
+    npm run prisma:generate
     ```
   </Step>
-  <Step title="Run it">
-    Show the first thing a user does to see it working.
+
+  <Step title="Run database migrations">
+    Apply all pending Prisma migrations against your Neon database. This command uses the `DATABASE_URL_UNPOOLED` direct connection under the hood, which is required for DDL operations.
 
     ```bash
-    your-cli start
+    npm run prisma:migrate
     ```
+
+    <Tip>
+      If you are starting a brand-new database and prefer to skip the migration history, you can use `npm run prisma:dbpush` instead to push the schema directly. Reserve `prisma:migrate` for production and team environments where migration history matters.
+    </Tip>
+  </Step>
+
+  <Step title="Seed the database">
+    Populate the database with initial data: default categories, an ADMIN user, and a standard USUARIO — all scoped to a demo `Empresa`.
+
+    ```bash
+    npm run seed
+    ```
+
+    Once seeding completes you can log in with the credentials printed to the console.
+  </Step>
+
+  <Step title="Start the development server">
+    Launch the Next.js development server. The application will be available at [http://localhost:3000](http://localhost:3000).
+
+    ```bash
+    npm run dev
+    ```
+
+    <Note>
+      After seeding, use the test credentials **`admin / admin123`** (role: ADMIN) or **`usuario / usuario123`** (role: USUARIO) to log in. The seed script creates both users under the demo company so you can explore the full feature set immediately.
+    </Note>
   </Step>
 </Steps>
 
-<Tip>
-  Give people a way to get help. This could be a link to a support page, a chat with a customer support agent, or a forum for your product.
+## Available Scripts
 
-  Example: Need help? Reach out to us at [support@yourcompany.com](mailto:support@yourcompany.com).
-</Tip>
+The following scripts are defined in `package.json` and cover the full development, testing, and deployment lifecycle.
+
+| Script | Command | Description |
+|---|---|---|
+| Development server | `npm run dev` | Starts Next.js in development mode with fast refresh. |
+| Production build | `npm run build` | Runs `prisma generate` then builds the Next.js production bundle. |
+| Production server | `npm run start` | Starts the compiled production server. |
+| Lint | `npm run lint` | Runs ESLint across all source files. |
+| Unit tests | `npm run test` | Runs all Jest tests with `--runInBand` (required because tests share the database). |
+| Test coverage | `npm run test:coverage` | Runs Jest and generates an Istanbul coverage report. |
+| End-to-end tests | `npm run test:e2e` | Runs Playwright tests against the running application. |
+| Seed database | `npm run seed` | Executes `prisma/seed.ts` to load initial users and categories. |
+| Generate Prisma Client | `npm run prisma:generate` | Regenerates the Prisma Client from the current schema. |
+| Push schema | `npm run prisma:dbpush` | Pushes schema changes directly to the database without creating a migration file. Useful for rapid prototyping. |
+| Deploy migrations | `npm run prisma:migrate` | Applies all pending migrations using `prisma migrate deploy`. Use this in CI and production. |
+
+<Warning>
+  Always run `npm run test` with the `--runInBand` flag (already included in the script). The Jest test suite shares a single Neon database connection and will deadlock or produce flaky results when tests run in parallel workers.
+</Warning>

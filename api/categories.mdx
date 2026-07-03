@@ -1,0 +1,213 @@
+---
+title: "Categories API — manage product categories"
+sidebarTitle: "Categories"
+description: "REST endpoints for managing product categories in Inventory System — list, create, update, delete, and bulk delete. Each category has a unique prefix used for product code generation."
+---
+
+Categories provide the organizational structure for your product catalog and drive automatic product code generation. Every category has a `prefijo` — a short, uppercase string of two to eight alphanumeric characters (e.g. `BEB`, `ALI`, `OF01`) that is unique within the company. When a product is created without an explicit code, the API generates one in the format `{prefijo}-{NNN}` (e.g. `BEB-001`, `ALI-042`). Updating a category's prefix affects only future code generation — existing product codes are never renamed. Each category belongs to exactly one company tenant; the `empresaId` is always resolved from the authenticated session.
+
+## Endpoints
+
+| Method | Path | Description | Auth required |
+|--------|------|-------------|---------------|
+| GET | `/api/categorias` | List all categories for the company | Active session |
+| POST | `/api/categorias` | Create a new category | ADMIN |
+| GET | `/api/categorias/[id]` | Get a single category by ID | Active session |
+| PUT | `/api/categorias/[id]` | Update name and/or prefix | ADMIN |
+| DELETE | `/api/categorias/[id]` | Delete a category (fails if products are assigned) | ADMIN |
+| POST | `/api/categorias/bulk-delete` | Delete multiple categories at once | ADMIN |
+
+---
+
+## GET /api/categorias
+
+Returns all categories that belong to the authenticated user's company, ordered by name. The response includes the product count embedded in each category by the service layer.
+
+```bash
+curl -X GET "https://your-domain.com/api/categorias" \
+  -H "Cookie: <session-cookie>"
+```
+
+**Response**
+
+Returns a JSON array of category objects. Each object contains:
+
+<ResponseField name="id" type="number">Unique category identifier.</ResponseField>
+<ResponseField name="nombre" type="string">Human-readable category name. Unique within the company.</ResponseField>
+<ResponseField name="prefijo" type="string">Short uppercase code used for product code generation (e.g. `"BEB"`). Unique within the company.</ResponseField>
+<ResponseField name="empresaId" type="string">The company this category belongs to (resolved from session).</ResponseField>
+
+**Error cases**
+
+| Status | Cause |
+|--------|-------|
+| `401` | No active session, or user is not in `ACTIVO` state. |
+| `403` | User has no company assigned. |
+| `500` | Unexpected server error. |
+
+---
+
+## POST /api/categorias
+
+Creates a new category. The `prefijo` must be unique across all categories in the company. Once set, the prefix is used to generate codes for any products added to this category without a manual code.
+
+<ParamField body="nombre" type="string" required>
+  Category name. Must be unique within the company.
+</ParamField>
+
+<ParamField body="prefijo" type="string" required>
+  Product code prefix. Must be 2–8 uppercase alphanumeric characters with no spaces or symbols (validated against `/^[A-Z0-9]{2,8}$/`). Submitted values are automatically uppercased before validation. Must be unique within the company.
+</ParamField>
+
+```bash
+curl -X POST "https://your-domain.com/api/categorias" \
+  -H "Content-Type: application/json" \
+  -H "Cookie: <session-cookie>" \
+  -d '{
+    "nombre": "Bebidas",
+    "prefijo": "BEB"
+  }'
+```
+
+Returns the created category object with HTTP `201 Created`.
+
+**Error cases**
+
+| Status | Cause |
+|--------|-------|
+| `400` | Missing `nombre` or `prefijo`, or prefix fails the format rule. |
+| `403` | Not an ADMIN, or user has no company assigned. |
+| `409` | A category with the same `nombre` or `prefijo` already exists in the company. |
+| `500` | Unexpected server error. |
+
+---
+
+## GET /api/categorias/[id]
+
+Returns a single category by its numeric ID. The lookup is scoped to the authenticated user's company.
+
+<ParamField path="id" type="number" required>
+  The category's numeric ID.
+</ParamField>
+
+```bash
+curl -X GET "https://your-domain.com/api/categorias/5" \
+  -H "Cookie: <session-cookie>"
+```
+
+Returns the category object with fields `id`, `nombre`, `prefijo`, and `empresaId`.
+
+**Error cases**
+
+| Status | Cause |
+|--------|-------|
+| `401` | No active session. |
+| `403` | User has no company assigned. |
+| `404` | Category not found or belongs to a different company. |
+| `500` | Unexpected server error. |
+
+---
+
+## PUT /api/categorias/[id]
+
+Updates the `nombre` and/or `prefijo` of a category. Both fields are required in the request body — partial updates are not supported. The prefix change only applies to codes generated from this point forward; existing product codes that already use the old prefix are **not** modified.
+
+<ParamField path="id" type="number" required>
+  The category's numeric ID.
+</ParamField>
+
+<ParamField body="nombre" type="string" required>
+  New category name. Must be unique within the company.
+</ParamField>
+
+<ParamField body="prefijo" type="string" required>
+  New product code prefix. 2–8 uppercase alphanumeric characters. Must be unique within the company.
+</ParamField>
+
+```bash
+curl -X PUT "https://your-domain.com/api/categorias/5" \
+  -H "Content-Type: application/json" \
+  -H "Cookie: <session-cookie>" \
+  -d '{
+    "nombre": "Bebidas y Refrescos",
+    "prefijo": "BEBR"
+  }'
+```
+
+Returns the updated category object.
+
+**Error cases**
+
+| Status | Cause |
+|--------|-------|
+| `400` | Missing or blank fields, or invalid prefix format. |
+| `403` | Not an ADMIN. |
+| `404` | Category not found. |
+| `409` | Another category already uses the same `nombre` or `prefijo`. |
+| `500` | Unexpected server error. |
+
+---
+
+## DELETE /api/categorias/[id]
+
+Permanently deletes a category. The operation is blocked if **any** products in the company are currently assigned to this category — you must reassign or delete those products first. This guard prevents orphaned products that would have a null `categoriaId`, which the schema does not allow.
+
+<ParamField path="id" type="number" required>
+  The category's numeric ID.
+</ParamField>
+
+```bash
+curl -X DELETE "https://your-domain.com/api/categorias/5" \
+  -H "Cookie: <session-cookie>"
+```
+
+**Response**
+
+```json
+{ "mensaje": "Categoría eliminada correctamente" }
+```
+
+**Error cases**
+
+| Status | Cause |
+|--------|-------|
+| `400` | Category has one or more products assigned to it. |
+| `403` | Not an ADMIN. |
+| `404` | Category not found. |
+| `500` | Unexpected server error. |
+
+---
+
+## POST /api/categorias/bulk-delete
+
+Deletes multiple categories in one request. Like the single-delete endpoint, this operation is blocked if any of the selected categories have products assigned. All categories in the batch must be free of products, otherwise nothing is deleted.
+
+<ParamField body="ids" type="number[]" required>
+  Array of category IDs to delete. Must contain at least one valid positive integer.
+</ParamField>
+
+```bash
+curl -X POST "https://your-domain.com/api/categorias/bulk-delete" \
+  -H "Content-Type: application/json" \
+  -H "Cookie: <session-cookie>" \
+  -d '{ "ids": [5, 7, 9] }'
+```
+
+**Response**
+
+<ResponseField name="eliminados" type="number">
+  Number of categories deleted.
+</ResponseField>
+
+<ResponseField name="ids" type="number[]">
+  The IDs that were actually removed.
+</ResponseField>
+
+**Error cases**
+
+| Status | Cause |
+|--------|-------|
+| `400` | Empty or invalid `ids` array, or one or more categories have products. |
+| `403` | Not an ADMIN. |
+| `404` | None of the given IDs exist in the company. |
+| `500` | Unexpected server error. |

@@ -1,0 +1,158 @@
+---
+title: "Create and receive purchase orders from suppliers"
+sidebarTitle: "Purchase Orders"
+description: "Inventory System purchase orders track supplier orders from draft to receipt — with automatic stock entries, PDF export, and purchase suggestion engine."
+---
+
+Purchase orders close the inventory loop by providing a structured, auditable way to bring stock in from suppliers. An order moves from a mutable **BORRADOR** draft through to **RECIBIDA** receipt, at which point the system automatically posts stock-entry movements for every line item and locks the order against further changes.
+
+## OrdenCompra model
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `Int` | Auto-incremented primary key |
+| `proveedorId` | `Int` | FK to the `Proveedor` who will fulfill the order |
+| `estado` | `EstadoOrdenCompra` | `BORRADOR`, `RECIBIDA`, or `CANCELADA` |
+| `total` | `Float` | Sum of all line subtotals (computed at creation) |
+| `notas` | `String?` | Optional free-text notes |
+| `items` | `OrdenCompraItem[]` | Line items |
+| `creadoEn` | `DateTime` | UTC timestamp of creation |
+| `recibidaEn` | `DateTime?` | Timestamp set when the order is received |
+| `empresaId` | `String` | Tenant key |
+
+## EstadoOrdenCompra enum and state transitions
+
+```
+BORRADOR ──────────────────► RECIBIDA
+    │       POST /api/ordenes-compra/[id]/recibir
+    │
+    └──────────────────────► CANCELADA
+            POST /api/ordenes-compra/[id]/cancelar
+```
+
+<CardGroup cols={3}>
+  <Card title="BORRADOR" icon="pencil">
+    The order has been created and can still be edited. Items can be added or removed. No stock has been affected.
+  </Card>
+  <Card title="RECIBIDA" icon="package">
+    Merchandise has arrived. Stock-entry movements have been created automatically. The order record is now immutable.
+  </Card>
+  <Card title="CANCELADA" icon="x">
+    The order was cancelled before receipt. No stock was ever affected. Only orders in `BORRADOR` can be cancelled.
+  </Card>
+</CardGroup>
+
+## OrdenCompraItem structure
+
+Each line item specifies what is being ordered and at what cost:
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `Int` | Auto-incremented primary key |
+| `ordenCompraId` | `Int` | FK to the parent `OrdenCompra` |
+| `productoId` | `Int` | FK to the `Producto` being ordered |
+| `cantidad` | `Int` | Units ordered (positive integer) |
+| `costoUnitario` | `Float` | Purchase cost per unit |
+| `subtotal` | `Float` | `cantidad × costoUnitario` |
+
+## Receiving an order
+
+```bash
+POST /api/ordenes-compra/[id]/recibir
+```
+
+`OrdenesCompraService.recibir` executes the following steps inside a single database transaction:
+
+<Steps>
+  <Step title="Lock product rows">
+    Acquires a pessimistic `SELECT … FOR UPDATE` lock on all products referenced in the order items (sorted by ID) to prevent concurrent quantity conflicts.
+  </Step>
+  <Step title="Create stock-entry movements">
+    For each `OrdenCompraItem`, creates a `Movimiento` of type `entrada` with `ordenCompraId` set and a note of `"Orden de compra #<id>"`.
+  </Step>
+  <Step title="Increment product quantities">
+    Updates `Producto.cantidad` with `{ increment: cantidad }` for each item.
+  </Step>
+  <Step title="Mark order as received">
+    Sets `estado = RECIBIDA` and `recibidaEn = now()` on the `OrdenCompra` record.
+  </Step>
+  <Step title="Write audit record">
+    Creates an `Auditoria` entry recording the receive action inside the same transaction.
+  </Step>
+</Steps>
+
+## Cancelling an order
+
+```bash
+POST /api/ordenes-compra/[id]/cancelar
+```
+
+Only orders in `BORRADOR` state can be cancelled. Attempting to cancel a `RECIBIDA` or already `CANCELADA` order returns a `409 Conflict` error. Cancellation does not affect stock because no movements were ever created for a draft order.
+
+## PDF generation
+
+Each purchase order can be exported as a formatted PDF document:
+
+```bash
+GET /api/pdf/orden-compra/[id]
+```
+
+The response has `Content-Type: application/pdf` and includes supplier contact details, all line items with costs, and the order total. This is useful for sending to suppliers or archiving with physical delivery notes.
+
+## Purchase suggestions
+
+The suggestion engine scans the product catalog for items whose current quantity has dropped at or below their `stockMinimo` threshold (plus the alert margin) and recommends how many units to purchase:
+
+```bash
+GET /api/compras/sugerencias
+```
+
+The suggestion quantity (`sugerenciaCompra`) is calculated by `calcularSugerenciaCompraInteligente` in `src/lib/inventario.ts`. When a product has sales history, the algorithm aims to cover **14 days** of average daily consumption plus the `stockMinimo` as a safety buffer. For products without sales history it falls back to the simpler formula: `max(stockMinimo × 2, stockMinimo + alertMargin + 1) − cantidadActual`.
+
+## Proveedor model
+
+Suppliers are stored as `Proveedor` records scoped to the company:
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `Int` | Auto-incremented primary key |
+| `nombre` | `String` | Supplier display name (required) |
+| `nit` | `String?` | Tax identification number |
+| `contacto` | `String?` | Contact person name |
+| `telefono` | `String?` | Phone number |
+| `email` | `String?` | Email address |
+| `direccion` | `String?` | Physical address |
+| `activo` | `Boolean` | Whether the supplier is currently active (default `true`) |
+| `empresaId` | `String` | Tenant key |
+
+<Warning>
+A supplier with one or more associated purchase orders cannot be deleted. The API returns a `409 Conflict` error. Deactivate the supplier instead by setting `activo = false`.
+</Warning>
+
+## Code example — create a purchase order
+
+```bash
+POST /api/ordenes-compra
+Content-Type: application/json
+```
+
+```json
+{
+  "proveedorId": 7,
+  "notas": "Reposición mensual — prioridad alta",
+  "items": [
+    {
+      "productoId": 42,
+      "cantidad": 200,
+      "costoUnitario": 900
+    },
+    {
+      "productoId": 17,
+      "cantidad": 50,
+      "costoUnitario": 4500
+    }
+  ]
+}
+```
+
+The response is the full `OrdenCompra` object including the nested `items` array and `proveedor` summary. The order is created in `BORRADOR` state with `total` computed automatically as `200 × 900 + 50 × 4500 = 405 000`.

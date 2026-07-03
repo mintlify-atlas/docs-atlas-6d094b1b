@@ -1,0 +1,149 @@
+---
+title: "Deploy Inventory System to Vercel"
+sidebarTitle: "Vercel"
+description: "Step-by-step guide to deploying Inventory System on Vercel with Neon Postgres, Neon Auth, Upstash Redis, and all required environment variables configured."
+---
+
+Vercel is the primary deployment target for Inventory System. The application is built on Next.js 16 and relies on serverless functions for all API routes, which pair naturally with Neon Serverless Postgres — a connection-pooling-aware Postgres service that communicates over WebSockets via the `@neondatabase/serverless` driver instead of traditional TCP. This means cold-start latency is minimal and you never exhaust database connections under concurrent load.
+
+## Prerequisites
+
+Before you begin, make sure you have the following in place:
+
+<CardGroup cols={3}>
+  <Card title="Vercel Account" icon="triangle">
+    A Vercel account with permission to create new projects. The free Hobby tier is sufficient for testing.
+  </Card>
+  <Card title="Neon Project with Auth" icon="database">
+    A Neon project with the **Neon Auth** feature enabled. You will need both a pooled and a direct (unpooled) connection string, plus the Auth base URL and secrets.
+  </Card>
+  <Card title="Upstash Redis (optional)" icon="bolt">
+    An Upstash Redis instance for rate limiting. If omitted, rate limiting is disabled — acceptable for low-traffic deployments.
+  </Card>
+</CardGroup>
+
+## Deployment steps
+
+<Steps>
+  <Step title="Import the repository on Vercel">
+    Log in to the [Vercel dashboard](https://vercel.com/dashboard) and click **Add New → Project**. Select the Git provider where the repository lives, then choose `inventory_project` from the list and click **Import**.
+
+    Vercel will auto-detect the Next.js framework and set sensible defaults. No changes to the framework preset are needed.
+  </Step>
+
+  <Step title="Confirm the build command">
+    In the **Build & Output Settings** section, verify that the build command is set to:
+
+    ```bash
+    npm run build
+    ```
+
+    This script (defined in `package.json`) runs `prisma generate && next build` — it generates the Prisma Client from the schema before compiling the application, ensuring the correct engine binary is bundled with the output.
+  </Step>
+
+  <Step title="Set environment variables">
+    Navigate to **Settings → Environment Variables** and add each of the following variables. Apply them to the **Production**, **Preview**, and **Development** environments as appropriate.
+
+    | Variable | Description |
+    |---|---|
+    | `DATABASE_URL` | Pooled Neon connection string (used by the app at runtime). Format: `postgresql://user:pass@host-pooler/dbname?sslmode=require` |
+    | `DATABASE_URL_UNPOOLED` | Direct (unpooled) Neon connection string (used by Prisma CLI and migrations). Format: `postgresql://user:pass@host/dbname?sslmode=require` |
+    | `NEXTAUTH_SECRET` | A long random string used to sign session tokens. Generate with `openssl rand -base64 32`. |
+    | `NEXTAUTH_URL` | The canonical URL of the production deployment, e.g. `https://inventory.example.com`. Must match the domain you configure in Neon Auth. |
+    | `NEXT_PUBLIC_BASE_URL` | Same value as `NEXTAUTH_URL`. Exposed to the browser for building absolute links. |
+    | `NEON_AUTH_BASE_URL` | The Neon Auth base URL from the Neon Console, e.g. `https://your-project.neonauth.tech/dbname/auth`. |
+    | `NEON_AUTH_COOKIE_SECRET` | Secret used to encrypt Neon Auth session cookies. Must be at least 32 characters. |
+    | `NEON_WEBHOOK_SECRET` | Signing secret for the Neon Auth webhook. Copy this from the Neon Console after creating the webhook endpoint. |
+    | `SUPER_ADMIN_EMAIL` | Email address that receives the `SUPER_ADMIN` role on first login. |
+    | `ADMIN_EMAILS` | Comma-separated list of emails that receive the `ADMIN` role automatically, e.g. `admin@example.com,manager@example.com`. |
+    | `RESEND_API_KEY` | API key from [Resend](https://resend.com) for transactional emails (invitations, notifications). |
+    | `EMAIL_FROM` | Sender address used in outgoing emails, e.g. `noreply@example.com`. Must be verified in Resend. |
+    | `UPSTASH_REDIS_REST_URL` | REST URL for your Upstash Redis database, e.g. `https://your-db.upstash.io`. Leave blank to disable rate limiting. |
+    | `UPSTASH_REDIS_REST_TOKEN` | Authentication token for the Upstash Redis REST API. |
+
+    <Tip>
+      For preview deployments, set `NEXTAUTH_URL` and `NEXT_PUBLIC_BASE_URL` to the Vercel preview URL pattern (`https://$\{VERCEL_URL\}`) or manage them automatically using the `npm run sync:secrets` script described below.
+    </Tip>
+  </Step>
+
+  <Step title="Configure Neon Auth allowed origins">
+    In the [Neon Console](https://console.neon.tech), open your project and navigate to **Auth → Settings**. Under **Allowed Origins**, add your production domain:
+
+    ```
+    https://your-domain.vercel.app
+    ```
+
+    If you use a custom domain, add that too. Without this step the Neon Auth token exchange will be blocked by CORS and users will be unable to log in.
+  </Step>
+
+  <Step title="Set up the Neon Auth webhook">
+    Neon Auth fires a webhook whenever a user is created or updated so the application can sync the user record into its own `Usuario` table. In the Neon Console, go to **Auth → Webhooks** and add a new endpoint:
+
+    ```
+    https://your-domain.vercel.app/api/webhooks/neon
+    ```
+
+    Copy the signing secret that Neon generates and paste it into the `NEON_WEBHOOK_SECRET` environment variable you set in the previous step.
+  </Step>
+
+  <Step title="Deploy">
+    Click **Deploy**. Vercel will run `npm run build` (which includes `prisma generate`), package the output, and route traffic to the serverless functions. The first deploy typically takes two to three minutes.
+
+    Once complete, open the deployment URL and verify that the login page loads and that you can authenticate with the credentials seeded by `npm run seed`.
+  </Step>
+</Steps>
+
+## Critical `next.config.ts` settings for Prisma
+
+<Warning>
+  The following two settings in `next.config.ts` are **required** for Prisma to work correctly on Vercel. Omitting either one causes a runtime error where the Prisma engine binary cannot be located after deployment.
+
+  ```typescript
+  const nextConfig: NextConfig = {
+    // Tells Next.js file-tracing where the project root is so the Prisma
+    // query engine binary is included in the output bundle.
+    outputFileTracingRoot: process.cwd(),
+
+    // Prevents Next.js from bundling these packages — they must be loaded
+    // as native Node.js modules by the serverless runtime.
+    serverExternalPackages: [
+      "@prisma/client",
+      "@prisma/adapter-neon",
+      "@neondatabase/serverless",
+      "ws",
+    ],
+  };
+  ```
+
+  `outputFileTracingRoot` is set to `process.cwd()` (equivalent to `__dirname` at the config level) so that Next.js file tracing resolves the Prisma engine binary relative to the project root. `serverExternalPackages` prevents the bundler from inlining these packages — they rely on native bindings and WebSocket connections that cannot be serialised into a webpack bundle.
+</Warning>
+
+## Preview deployments
+
+Every pull request automatically gets a preview deployment on Vercel. Two helper scripts in `package.json` make preview environment management easier:
+
+- **`npm run clean:previews`** — runs `scripts/cleanup-vercel.ts` to delete stale preview deployments and free up Vercel project limits.
+- **`npm run sync:secrets`** — runs `scripts/sync-github-secrets.ts` to push updated secrets to GitHub Actions, keeping CI and Vercel preview environments in sync.
+
+<Note>
+  Preview deployments share the same Neon database by default. If you want to isolate preview data, create a separate Neon branch per PR and override `DATABASE_URL` in Vercel's preview environment scope.
+</Note>
+
+## Post-deploy checklist
+
+After your first successful deployment, confirm the following:
+
+<CardGroup cols={2}>
+  <Card title="Webhook is firing" icon="webhook">
+    Register a new test user and check the Neon Console webhook delivery logs. A successful `200` response confirms that `Usuario` records are being created in the database.
+  </Card>
+  <Card title="Allowed origins include deploy URL" icon="shield-check">
+    Log in on the production domain. If the Neon Auth modal fails to redirect, re-check that the exact production URL (including `https://`) is listed under **Auth → Settings → Allowed Origins** in the Neon Console.
+  </Card>
+  <Card title="NEXTAUTH_URL matches domain" icon="link">
+    Confirm `NEXTAUTH_URL` is set to the exact canonical URL (no trailing slash). A mismatch causes callback redirect failures after OAuth sign-in.
+  </Card>
+  <Card title="Emails are delivering" icon="envelope">
+    Trigger an invitation email from the admin panel and verify it arrives. Check Resend's delivery dashboard if it does not.
+  </Card>
+</CardGroup>

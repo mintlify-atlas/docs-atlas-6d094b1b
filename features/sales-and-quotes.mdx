@@ -1,0 +1,195 @@
+---
+title: "Process sales and quotes with stock reservations"
+sidebarTitle: "Sales & Quotes"
+description: "Learn how to create sales and quotations in Inventory System — including stock reservation, quote-to-sale conversion, the quick-sell terminal, and sale cancellation."
+---
+
+Inventory System provides two complementary flows for moving product out of stock: direct sales that immediately decrement inventory, and quotations that softly reserve stock while a customer decides. Both flows are multi-tenant, permission-gated, and protected by database-level pessimistic locking to prevent overselling under concurrent load.
+
+---
+
+## Sales (Ventas)
+
+### Venta model
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `Int` | Auto-incremented primary key |
+| `vendedorId` | `String?` | FK to the `Usuario` who registered the sale |
+| `clienteId` | `Int?` | Optional FK to a `Cliente` record |
+| `total` | `Float` | Sum of all line subtotals |
+| `notas` | `String?` | Optional free-text notes |
+| `canceladaEn` | `DateTime?` | Set when the sale is cancelled |
+| `canceladaPorId` | `String?` | FK to the user who cancelled it |
+| `motivoCancelacion` | `String?` | Reason supplied at cancellation |
+| `creadoEn` | `DateTime` | UTC timestamp of the sale |
+| `empresaId` | `String` | Tenant key |
+
+### How a sale decrements stock
+
+`POST /api/ventas` calls `VentasService.registrarVenta`, which opens a single Prisma transaction that:
+
+1. Acquires a pessimistic `SELECT … FOR UPDATE` lock on all affected product rows (sorted by ID to avoid deadlocks).
+2. Fetches current quantities and active quote reservations for those products.
+3. Validates that `cantidad ≤ (stock_físico − stock_reservado)` for every line item.
+4. Creates the `Venta` record and its `ItemVenta` children.
+5. Creates one `Movimiento` of type `salida` per product, linked via `ventaId`.
+6. Decrements `Producto.cantidad` for each product.
+
+If stock is insufficient for any item the entire transaction is rolled back and a `400` error is returned.
+
+### ItemVenta structure
+
+Each line item in a sale is stored as an `ItemVenta`:
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `Int` | Auto-incremented primary key |
+| `ventaId` | `Int` | FK to the parent `Venta` |
+| `productoId` | `Int` | FK to the sold product |
+| `cantidad` | `Int` | Units sold |
+| `precioUnitario` | `Float` | Unit price captured at sale time |
+| `subtotal` | `Float` | `cantidad × precioUnitario` |
+
+<Note>
+`precioUnitario` is captured at the moment of sale from `Producto.precio`. Future price changes do not affect historical sale records.
+</Note>
+
+### Sale cancellation
+
+```bash
+POST /api/ventas/[id]/cancelar
+Content-Type: application/json
+```
+
+```json
+{
+  "motivo": "Cliente solicitó devolución"
+}
+```
+
+Cancellation sets `canceladaEn` to the current timestamp, records `canceladaPorId`, and stores the `motivoCancelacion`. The system also creates a compensating `Movimiento` of type `entrada` per sold item to return the units to stock, ensuring the cancellation is fully reflected in inventory and analytics.
+
+### Client association
+
+Both `Venta` and `Cotizacion` support an optional `clienteId`. If you pass a `cliente` name string to the quote creation endpoint and no matching `Cliente` record exists for that name in the company, the service automatically creates one.
+
+---
+
+## Quick-sell terminal
+
+The `/venta-rapida` page provides a point-of-sale terminal optimized for fast throughput. It includes a floating cart component where operators scan or search products, adjust quantities, and confirm the sale in a single action. The cart consolidates duplicate product entries automatically before calling `POST /api/ventas`.
+
+---
+
+## Quotes (Cotizaciones)
+
+### Cotizacion model
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `Int` | Auto-incremented primary key |
+| `vendedorId` | `String?` | FK to the creating `Usuario` |
+| `clienteId` | `Int?` | Optional FK to a `Cliente` |
+| `total` | `Float` | Sum of all line subtotals |
+| `notas` | `String?` | Optional notes |
+| `estado` | `EstadoCotizacion` | `PENDIENTE`, `CONVERTIDA`, or `CANCELADA` |
+| `validaHasta` | `DateTime` | Expiry date of the quote |
+| `convertidaEn` | `DateTime?` | Set when the quote is converted to a sale |
+| `ventaId` | `Int?` | FK to the resulting `Venta` after conversion |
+| `canceladaEn` | `DateTime?` | Set on cancellation |
+| `canceladaPorId` | `String?` | FK to the cancelling user |
+| `motivoCancelacion` | `String?` | Reason for cancellation |
+| `creadoEn` | `DateTime` | UTC creation timestamp |
+| `empresaId` | `String` | Tenant key |
+
+### EstadoCotizacion enum
+
+<CardGroup cols={3}>
+  <Card title="PENDIENTE" icon="clock">
+    Active quote. The reserved quantities are counted against available stock for all subsequent sales and new quotes.
+  </Card>
+  <Card title="CONVERTIDA" icon="check">
+    The quote was converted to a `Venta`. Stock is now physically decremented. `ventaId` points to the resulting sale.
+  </Card>
+  <Card title="CANCELADA" icon="x">
+    Cancelled manually. The reservation is released and the quantities become available again.
+  </Card>
+</CardGroup>
+
+### Quote lifecycle
+
+```
+PENDIENTE ──────────────────► CONVERTIDA
+    │         POST /api/cotizaciones/[id]/convertir
+    │
+    └──────────────────────► CANCELADA
+              POST /api/cotizaciones/[id]/cancelar
+```
+
+Non-admin users can only see and operate on their own quotes. Admin and Super Admin roles can see all company quotes.
+
+### Stock reservation
+
+A quote in `PENDIENTE` state with `validaHasta > now()` creates an **implicit reservation**. No physical stock is decremented, but the reserved quantity is subtracted from available stock in all subsequent validation checks (both in `VentasService` and `CotizacionesService`). The reservation is computed at query time by summing `ItemCotizacion.cantidad` for all pending, non-expired quotes.
+
+### Quote validity
+
+The `validaHasta` field is set at creation time. You may supply a custom `diasValidez` integer (1–365); the default is **7 days**. Once `validaHasta` passes, the quote's reservation is no longer counted and the stock is implicitly released — the record itself remains in `PENDIENTE` state until explicitly converted or cancelled.
+
+<Info>
+The `COTIZACION_POR_VENCER` notification fires automatically when a quote's `validaHasta` is within 24 hours, prompting the sales team to follow up.
+</Info>
+
+### ItemCotizacion structure
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `Int` | Auto-incremented primary key |
+| `cotizacionId` | `Int` | FK to the parent `Cotizacion` |
+| `productoId` | `Int` | FK to the quoted product |
+| `cantidad` | `Int` | Units quoted |
+| `precioUnitario` | `Float` | Unit price at quote creation time |
+| `subtotal` | `Float` | `cantidad × precioUnitario` |
+
+---
+
+## Code examples
+
+### Create a sale
+
+```bash
+POST /api/ventas
+Content-Type: application/json
+```
+
+```json
+{
+  "items": [
+    { "productoId": 42, "cantidad": 3 },
+    { "productoId": 17, "cantidad": 1 }
+  ],
+  "notas": "Cliente mostrador — pago en efectivo"
+}
+```
+
+### Create a quote
+
+```bash
+POST /api/cotizaciones
+Content-Type: application/json
+```
+
+```json
+{
+  "items": [
+    { "productoId": 42, "cantidad": 10 },
+    { "productoId": 17, "cantidad": 5 }
+  ],
+  "cliente": "Distribuidora Pérez",
+  "notas": "Pendiente aprobación de gerencia",
+  "diasValidez": 14
+}
+```
+
+The response is the created `Cotizacion` object including nested `items` with product names and codes.
