@@ -1,7 +1,7 @@
 ---
-title: "REST API overview for Inventory System"
+title: "Inventory System REST API: Overview, Errors, and Resources"
 sidebarTitle: "Overview"
-description: "The Inventory System REST API is a Next.js App Router route handler API. Learn about base URL, content type, error format, rate limiting, and available resources."
+description: "Inventory System REST API: base URL, JSON error format, rate limits, and the complete list of resource endpoints for multi-tenant access."
 ---
 
 All API routes in Inventory System are implemented as Next.js App Router route handlers mounted under `/api/*`. Every route returns JSON, requires an authenticated Neon Auth session cookie, and automatically scopes all data to the tenant of the signed-in user. There are no public endpoints — every request must carry a valid session.

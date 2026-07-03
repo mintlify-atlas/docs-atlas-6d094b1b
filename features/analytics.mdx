@@ -1,7 +1,7 @@
 ---
 title: "Analytics and reporting dashboard for inventory data"
 sidebarTitle: "Analytics"
-description: "Inventory System provides a real-time analytics dashboard with daily sales charts, stock distribution, high-rotation products, movement summaries, and Excel/PDF export."
+description: "Inventory System analytics dashboard — daily sales charts, stock distribution, high-rotation products, movement summaries, and Excel export."
 ---
 
 The analytics module aggregates the full state of your inventory and sales data into a single dashboard so you can make informed reorder and pricing decisions. All calculations run on demand against your live Neon Postgres data through `src/lib/analisis.ts`, with no pre-computed summaries to become stale.
@@ -64,7 +64,7 @@ The analytics dashboard renders the above data using **Recharts** components. Th
 GET /api/analisis/exportar
 ```
 
-Returns an `.xlsx` file containing six worksheets: **Resumen**, **Inventario general**, **Por agotarse**, **Sin movimientos**, **Alta rotación**, **Stock crítico**, and **Movimientos diarios**. The filename is timestamped to the `America/Bogota` timezone (e.g. `analisis_inventario_20241120_143022.xlsx`).
+Returns an `.xlsx` file containing seven worksheets: **Resumen**, **Inventario general**, **Por agotarse**, **Sin movimientos**, **Alta rotación**, **Stock crítico**, and **Movimientos diarios**. The filename is timestamped to the `America/Bogota` timezone (e.g. `analisis_inventario_20241120_143022.xlsx`).
 
 Requires the **`EXPORTAR_REPORTES`** permission. Users without it receive a `403` response.
 

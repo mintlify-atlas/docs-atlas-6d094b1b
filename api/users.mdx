@@ -1,7 +1,7 @@
 ---
 title: "Users API — manage company members and invitations"
 sidebarTitle: "Users"
-description: "REST endpoints for user management in Inventory System — list users, update roles and permissions, change user state, and manage invitation tokens. Requires ADMIN role."
+description: "REST endpoints for user management in Inventory System — list users, update roles and permissions, change account state, and manage invitations."
 ---
 
 The Users API manages the members of your tenant company. Users are authenticated through Neon Auth — each `Usuario` record in the database is linked to a Neon Auth identity via `neonAuthId`. Administrators can list all members, adjust roles and fine-grained permissions, change a user's `estado` (active, suspended, or pending), and remove accounts. An invitation system allows admins to onboard new members by sending tokenized email invitations that recipients accept through a dedicated endpoint.
@@ -19,6 +19,7 @@ The Users API manages the members of your tenant company. Users are authenticate
 | GET | `/api/usuarios/[id]` | Get a user by ID (ADMIN only) |
 | PUT | `/api/usuarios/[id]` | Update a user's role, permissions, or state (ADMIN only) |
 | DELETE | `/api/usuarios/[id]` | Delete a user (ADMIN only; cannot delete self) |
+| GET | `/api/invitaciones` | List all invitations for the tenant |
 | POST | `/api/invitaciones` | Send an invitation email to a new member |
 | POST | `/api/invitaciones/aceptar` | Accept an invitation using a token |
 | GET | `/api/invitaciones/validar` | Validate an invitation token before rendering the accept UI |
@@ -82,7 +83,7 @@ Creates a `Usuario` record directly in the database under the tenant. This is in
 </ParamField>
 
 <ParamField body="permisos" type="array">
-  Array of `Permiso` enum values to grant. Unrecognized values are silently filtered out. Accepted values: `VER_ANALISIS`, `EXPORTAR_REPORTES`, `REGISTRAR_MOVIMIENTOS`, `REALIZAR_VENTAS`, `AGREGAR_STOCK`, `DESCONTAR_STOCK`.
+  Array of `Permiso` enum values to grant. Unrecognized values are silently filtered out. Accepted values: `VER_ANALISIS`, `EXPORTAR_REPORTES`, `REGISTRAR_MOVIMIENTOS`, `REALIZAR_VENTAS`.
 </ParamField>
 
 ### Response fields
@@ -152,12 +153,16 @@ Updates a user's profile, role, permissions, or account state. Only the fields p
   Updated display name.
 </ParamField>
 
+<ParamField body="email" type="string">
+  Updated email address. Must be unique across the system.
+</ParamField>
+
 <ParamField body="rol" type="string">
   Updated role: `ADMIN` or `USUARIO`. Other values are ignored.
 </ParamField>
 
 <ParamField body="permisos" type="array">
-  Replacement permissions array. Accepted values: `VER_ANALISIS`, `EXPORTAR_REPORTES`, `REGISTRAR_MOVIMIENTOS`, `REALIZAR_VENTAS`, `AGREGAR_STOCK`, `DESCONTAR_STOCK`.
+  Replacement permissions array. Accepted values: `VER_ANALISIS`, `EXPORTAR_REPORTES`, `REGISTRAR_MOVIMIENTOS`, `REALIZAR_VENTAS`.
 </ParamField>
 
 <ParamField body="estado" type="string">
@@ -193,9 +198,24 @@ curl -b 'session=...' \
 
 ---
 
+## GET /api/invitaciones
+
+Lists all invitations belonging to the tenant. Available to any active tenant member.
+
+### Response fields
+
+Returns an array of `Invitacion` objects, each including `id`, `email`, `rol`, `estado`, `expiraEn`, and `creadoEn`.
+
+```bash
+curl -b 'session=...' \
+  'https://your-domain.com/api/invitaciones'
+```
+
+---
+
 ## POST /api/invitaciones
 
-Sends a tokenized invitation email to a new member. The invitation record is created with `estado: PENDIENTE` and an expiry timestamp. The token is embedded in the email link and used to accept the invitation.
+Sends a tokenized invitation email to a new member. The invitation record is created with `estado: PENDIENTE` and an expiry timestamp. The token is embedded in the email link and used to accept the invitation. Requires **ADMIN** role.
 
 ### Request body
 
@@ -221,7 +241,7 @@ curl -b 'session=...' \
 
 ## POST /api/invitaciones/aceptar
 
-Accepts a pending invitation using the token received in the invitation email. On success, the invitation's `estado` is set to `ACEPTADA` and the corresponding `Usuario` record is activated or created.
+Accepts a pending invitation using the token received in the invitation email. On success, the invitation's `estado` is set to `ACEPTADA` and the corresponding `Usuario` record is created and linked to the Neon Auth identity.
 
 ### Request body
 
@@ -229,17 +249,34 @@ Accepts a pending invitation using the token received in the invitation email. O
   Unique invitation token from the email link.
 </ParamField>
 
+<ParamField body="neonAuthId" type="string" required>
+  The Neon Auth user ID obtained after completing the Neon Auth sign-up flow.
+</ParamField>
+
+<ParamField body="email" type="string" required>
+  Email address confirmed during sign-up.
+</ParamField>
+
+<ParamField body="nombre" type="string" required>
+  Display name provided during sign-up.
+</ParamField>
+
 ```bash
 curl -X POST 'https://your-domain.com/api/invitaciones/aceptar' \
   -H 'Content-Type: application/json' \
-  -d '{ "token": "clyyyyyyyyyyyyyyyyyyyyy" }'
+  -d '{
+    "token": "clyyyyyyyyyyyyyyyyyyyyy",
+    "neonAuthId": "nauth_zzzzzzzzzzzzzzzzz",
+    "email": "nuevo-miembro@empresa.co",
+    "nombre": "Nuevo Miembro"
+  }'
 ```
 
 ---
 
 ## GET /api/invitaciones/validar
 
-Validates an invitation token and returns its metadata before the accept form is rendered. Returns `400` for an expired or already-used token.
+Validates an invitation token and returns its metadata before the accept form is rendered. Returns `404` for an expired or already-used token.
 
 ### Query parameters
 
@@ -249,10 +286,10 @@ Validates an invitation token and returns its metadata before the accept form is
 
 ### Response fields
 
+<ResponseField name="valida" type="boolean">Always `true` when the token is valid.</ResponseField>
 <ResponseField name="email" type="string">Email address the invitation was sent to.</ResponseField>
-<ResponseField name="rol" type="string">Role that will be assigned upon acceptance.</ResponseField>
+<ResponseField name="empresaNombre" type="string">Name of the company associated with the invitation.</ResponseField>
 <ResponseField name="expiraEn" type="string">ISO 8601 expiry timestamp.</ResponseField>
-<ResponseField name="empresa" type="object">Partial company object containing `nombre`.</ResponseField>
 
 ```bash
 curl 'https://your-domain.com/api/invitaciones/validar?token=clyyyyyyyyyyyyyyyyyyyyy'
@@ -262,16 +299,19 @@ curl 'https://your-domain.com/api/invitaciones/validar?token=clyyyyyyyyyyyyyyyyy
 
 ## GET /api/empresa/usuarios
 
-Returns all users in the current company including those with `PENDIENTE` state, intended for admin dashboards that need to display team membership including pending invitees.
+Returns the users in the current company as an object containing a `usuarios` array and an `esAdmin` flag indicating whether the requesting user is an admin. Includes users with any `estado` (PENDIENTE, ACTIVO, SUSPENDIDO), ordered by creation date ascending.
 
 ### Response fields
 
-<ResponseField name="id" type="string">User ID.</ResponseField>
-<ResponseField name="email" type="string">Email address.</ResponseField>
-<ResponseField name="nombre" type="string">Display name.</ResponseField>
-<ResponseField name="rol" type="string">Assigned role.</ResponseField>
-<ResponseField name="estado" type="string">Account state: `PENDIENTE`, `ACTIVO`, or `SUSPENDIDO`.</ResponseField>
-<ResponseField name="creadoEn" type="string">Creation timestamp (ISO 8601).</ResponseField>
+<ResponseField name="usuarios" type="array">Array of user objects for the company.</ResponseField>
+<ResponseField name="usuarios[].id" type="string">User ID.</ResponseField>
+<ResponseField name="usuarios[].email" type="string">Email address.</ResponseField>
+<ResponseField name="usuarios[].nombre" type="string">Display name.</ResponseField>
+<ResponseField name="usuarios[].rol" type="string">Assigned role.</ResponseField>
+<ResponseField name="usuarios[].estado" type="string">Account state: `PENDIENTE`, `ACTIVO`, or `SUSPENDIDO`.</ResponseField>
+<ResponseField name="esAdmin" type="boolean">
+  `true` if the authenticated user has the `ADMIN` or `SUPER_ADMIN` role.
+</ResponseField>
 
 ```bash
 curl -b 'session=...' \
@@ -287,8 +327,6 @@ The following permission values are recognized by the system. They can be grante
 | Value | Description |
 |-------|-------------|
 | `VER_ANALISIS` | Access the analytics dashboard (`GET /api/analisis`). |
-| `EXPORTAR_REPORTES` | Download Excel reports (`GET /api/analisis/exportar`, `/api/auditoria/exportar`). |
+| `EXPORTAR_REPORTES` | Download Excel reports (`GET /api/analisis/exportar`). |
 | `REGISTRAR_MOVIMIENTOS` | Create manual stock movements. |
 | `REALIZAR_VENTAS` | Create sales and quotations. |
-| `AGREGAR_STOCK` | Increase product stock quantities. |
-| `DESCONTAR_STOCK` | Decrease product stock quantities. |

@@ -1,12 +1,12 @@
 ---
-title: "Purchase Orders API — manage supplier orders"
+title: "Purchase Orders API — manage supplier purchase orders"
 sidebarTitle: "Purchase Orders"
-description: "REST endpoints for purchase orders in Inventory System — create draft orders, receive stock, generate PDF, cancel, and get purchase suggestions for low-stock products."
+description: "REST endpoints for purchase orders in Inventory System — create drafts, receive stock, generate PDFs, cancel orders, and fetch purchase suggestions."
 ---
 
 The Purchase Orders API lets you manage the full lifecycle of supplier orders within your tenant. Orders begin as **BORRADOR** (draft), where items can be set and reviewed. When goods arrive, you call the `recibir` endpoint, which atomically creates `Movimiento` (entrada) records for each line item and increments each product's stock count. Orders can also be cancelled before receiving. A built-in PDF renderer generates a print-ready document for any order, and a suggestions endpoint surfaces products whose current stock has dropped at or below their configured minimum threshold.
 
-All write operations (POST, PUT, DELETE) and the purchase-suggestion endpoint require the **ADMIN** role. Read operations are available to any active user belonging to the tenant.
+All write operations (POST) and the purchase-suggestion endpoint require the **ADMIN** role. Read operations are available to any active user belonging to the tenant.
 
 ## Endpoints
 
@@ -15,32 +15,17 @@ All write operations (POST, PUT, DELETE) and the purchase-suggestion endpoint re
 | GET | `/api/ordenes-compra` | List all purchase orders for the tenant |
 | POST | `/api/ordenes-compra` | Create a new draft purchase order |
 | GET | `/api/ordenes-compra/[id]` | Get a single purchase order with items and supplier |
-| PUT | `/api/ordenes-compra/[id]` | Update a draft order |
-| DELETE | `/api/ordenes-compra/[id]` | Delete a draft order |
 | POST | `/api/ordenes-compra/[id]/recibir` | Mark an order as received; creates stock movements |
 | POST | `/api/ordenes-compra/[id]/cancelar` | Cancel a draft order |
 | GET | `/api/pdf/orden-compra/[id]` | Download a PDF of the purchase order |
 | GET | `/api/compras/sugerencias` | List products at or below their minimum stock level |
+| POST | `/api/compras/sugerencias` | Create a draft order directly from suggestion data |
 
 ---
 
 ## GET /api/ordenes-compra
 
 Returns all purchase orders for the authenticated user's tenant, sorted newest first. Each record includes the supplier name and a count of line items.
-
-### Query parameters
-
-<ParamField query="estado" type="string">
-  Filter by order status. Accepted values: `BORRADOR`, `RECIBIDA`, `CANCELADA`.
-</ParamField>
-
-<ParamField query="page" type="number">
-  Page number for pagination (1-based).
-</ParamField>
-
-<ParamField query="limit" type="number">
-  Number of results per page. Defaults to `200`; maximum enforced server-side.
-</ParamField>
 
 ### Response fields
 
@@ -82,7 +67,7 @@ Returns all purchase orders for the authenticated user's tenant, sorted newest f
 
 ```bash
 curl -b 'session=...' \
-  'https://your-domain.com/api/ordenes-compra?estado=BORRADOR'
+  'https://your-domain.com/api/ordenes-compra'
 ```
 
 ---
@@ -178,61 +163,6 @@ curl -b 'session=...' \
 
 ---
 
-## PUT /api/ordenes-compra/[id]
-
-Updates an existing purchase order. Only orders in `BORRADOR` state can be edited. Requires **ADMIN** role. Accepts the same body shape as POST.
-
-### Path parameters
-
-<ParamField path="id" type="number" required>
-  Numeric purchase order ID.
-</ParamField>
-
-### Request body
-
-<ParamField body="proveedorId" type="number">
-  Updated supplier ID.
-</ParamField>
-
-<ParamField body="items" type="array">
-  Replacement array of line items. Each entry requires `productoId`, `cantidad`, and `costoUnitario`.
-</ParamField>
-
-<ParamField body="notas" type="string">
-  Updated notes.
-</ParamField>
-
-```bash
-curl -b 'session=...' \
-  -X PUT 'https://your-domain.com/api/ordenes-compra/42' \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "notas": "Revisada — aumentar cantidad",
-    "items": [
-      { "productoId": 12, "cantidad": 80, "costoUnitario": 4500 }
-    ]
-  }'
-```
-
----
-
-## DELETE /api/ordenes-compra/[id]
-
-Permanently deletes a purchase order. Only `BORRADOR` orders can be deleted. Requires **ADMIN** role.
-
-### Path parameters
-
-<ParamField path="id" type="number" required>
-  Numeric purchase order ID.
-</ParamField>
-
-```bash
-curl -b 'session=...' \
-  -X DELETE 'https://your-domain.com/api/ordenes-compra/42'
-```
-
----
-
 ## POST /api/ordenes-compra/[id]/recibir
 
 Marks a `BORRADOR` order as `RECIBIDA`. This operation runs inside a database transaction and performs the following steps atomically:
@@ -266,7 +196,7 @@ curl -b 'session=...' \
 
 ## POST /api/ordenes-compra/[id]/cancelar
 
-Cancels a purchase order. Only orders in `BORRADOR` state can be cancelled — calling this on a `RECIBIDA` order returns `409 Conflict`. No request body is required. Requires **ADMIN** role.
+Cancels a purchase order. Only orders in `BORRADOR` state can be cancelled — calling this on a `RECIBIDA` or already `CANCELADA` order returns `409 Conflict`. No request body is required. Requires **ADMIN** role.
 
 ### Path parameters
 
@@ -312,7 +242,7 @@ curl -b 'session=...' \
 
 Returns a list of products whose current `cantidad` is at or below their `stockMinimo` threshold. This endpoint is intended to drive the "create order from suggestion" workflow. Requires **ADMIN** role.
 
-The response is generated by `SugerenciasCompraService.generarSugerencias`, which also computes a recommended purchase quantity based on 30-day consumption history. A companion `POST /api/compras/sugerencias` endpoint (ADMIN only) accepts `{ proveedorId, items }` and directly creates a draft `OrdenCompra` from the suggestion data.
+The response is generated by `SugerenciasCompraService.generarSugerencias`, which also computes a recommended purchase quantity based on 30-day consumption history.
 
 ### Response fields
 
@@ -331,4 +261,32 @@ The response is generated by `SugerenciasCompraService.generarSugerencias`, whic
 ```bash
 curl -b 'session=...' \
   'https://your-domain.com/api/compras/sugerencias'
+```
+
+---
+
+## POST /api/compras/sugerencias
+
+Creates a draft `OrdenCompra` directly from suggestion data. Requires **ADMIN** role. Returns the created order (HTTP 201).
+
+### Request body
+
+<ParamField body="proveedorId" type="number" required>
+  ID of the supplier to assign to the new draft order.
+</ParamField>
+
+<ParamField body="items" type="array" required>
+  Array of line items to include. Each entry requires `productoId`, `cantidad`, and `costoUnitario`.
+</ParamField>
+
+```bash
+curl -b 'session=...' \
+  -X POST 'https://your-domain.com/api/compras/sugerencias' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "proveedorId": 3,
+    "items": [
+      { "productoId": 12, "cantidad": 50, "costoUnitario": 4500 }
+    ]
+  }'
 ```

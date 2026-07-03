@@ -1,5 +1,5 @@
 ---
-title: "Database setup and migrations for Inventory System"
+title: "Database Setup and Migrations for Inventory System"
 sidebarTitle: "Database"
 description: "Configure Neon Postgres for Inventory System — connection strings, Prisma migrations, the Neon WebSocket adapter, seeding, and schema overview."
 ---
@@ -118,6 +118,7 @@ The Prisma schema defines the following models. Every model that stores business
 | `Proveedor` | Supplier with contact information. Scoped to an `Empresa`. |
 | `Cliente` | Customer with optional document number, email, and address. Scoped to an `Empresa`. |
 | `Auditoria` | Audit log entry. Records the action (`CREAR`, `ACTUALIZAR`, `ELIMINAR`, `LOGIN`), the affected entity type and ID, a JSON snapshot of before/after states, and the requester's IP address. |
+| `HistorialMovimientos` | Product movement history log. Records create, modify, and delete actions on products, capturing before/after JSON snapshots, the affected product ID, the user who made the change, and the requester's IP. |
 | `Notificacion` | In-app notification. Types include `STOCK_BAJO`, `STOCK_CRITICO`, `COTIZACION_POR_VENCER`, `INVITACION_ACEPTADA`, and `USUARIO_REGISTRADO`. |
 | `HistorialPrecio` | Product price change record. Stores the previous and new price, the timestamp, and the user who made the change. |
 | `ConfiguracionEmpresa` | Per-company settings: currency symbol, tax rate, logo URL, and customised company name. One-to-one with `Empresa`. |

@@ -1,7 +1,7 @@
 ---
-title: "Process sales and quotes with stock reservations"
+title: "Process sales and manage quotes with stock reservations"
 sidebarTitle: "Sales & Quotes"
-description: "Learn how to create sales and quotations in Inventory System — including stock reservation, quote-to-sale conversion, the quick-sell terminal, and sale cancellation."
+description: "Create sales and quotations in Inventory System with stock reservation, quote-to-sale conversion, quick-sell terminal, and cancellation."
 ---
 
 Inventory System provides two complementary flows for moving product out of stock: direct sales that immediately decrement inventory, and quotations that softly reserve stock while a customer decides. Both flows are multi-tenant, permission-gated, and protected by database-level pessimistic locking to prevent overselling under concurrent load.
@@ -70,6 +70,10 @@ Content-Type: application/json
 
 Cancellation sets `canceladaEn` to the current timestamp, records `canceladaPorId`, and stores the `motivoCancelacion`. The system also creates a compensating `Movimiento` of type `entrada` per sold item to return the units to stock, ensuring the cancellation is fully reflected in inventory and analytics.
 
+<Warning>
+Only users with the **Admin** or **Super Admin** role can cancel sales. Additionally, cancellation is only permitted on the **same calendar day** the sale was created — attempting to cancel an older sale returns a `400` error.
+</Warning>
+
 ### Client association
 
 Both `Venta` and `Cotizacion` support an optional `clienteId`. If you pass a `cliente` name string to the quote creation endpoint and no matching `Cliente` record exists for that name in the company, the service automatically creates one.
@@ -119,7 +123,7 @@ The `/venta-rapida` page provides a point-of-sale terminal optimized for fast th
 
 ### Quote lifecycle
 
-```
+```text
 PENDIENTE ──────────────────► CONVERTIDA
     │         POST /api/cotizaciones/[id]/convertir
     │

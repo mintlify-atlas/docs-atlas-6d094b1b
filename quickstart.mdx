@@ -4,7 +4,7 @@ sidebarTitle: "Quickstart"
 description: "Learn how to install, configure, and run Inventory System locally using Node.js, Prisma, and a Neon Postgres database in under five minutes."
 ---
 
-This guide walks you through cloning the repository, pointing it at a Neon Postgres database, running migrations, seeding initial data, and launching the development server. By the end you will have a fully functional local instance of Inventory System with a seeded ADMIN user ready to log in.
+This guide walks you through cloning the repository, pointing it at a Neon Postgres database, running migrations, seeding initial data, and launching the development server. By the end you will have a fully functional local instance of Inventory System with seeded user records ready to authenticate through Neon Auth.
 
 ## Prerequisites
 
@@ -76,13 +76,13 @@ Before you begin, make sure you have the following ready:
   </Step>
 
   <Step title="Seed the database">
-    Populate the database with initial data: default categories, an ADMIN user, and a standard USUARIO — all scoped to a demo `Empresa`.
+    Populate the database with initial data: a `SUPER_ADMIN` user (email taken from `SUPER_ADMIN_EMAIL`, defaulting to `admin@ejemplo.com`), an `ADMIN` user (`admin@ejemplo.com`), a `USUARIO` user (`usuario@ejemplo.com`), and a set of default categories — each scoped to their own demo `Empresa`.
 
     ```bash
     npm run seed
     ```
 
-    Once seeding completes you can log in with the credentials printed to the console.
+    The seed script prints each created user's email and role to the console. Because authentication is handled by Neon Auth, these database records must be paired with a real Neon Auth account — sign in through the Neon Auth UI using the email addresses printed by the seed script.
   </Step>
 
   <Step title="Start the development server">
@@ -91,10 +91,6 @@ Before you begin, make sure you have the following ready:
     ```bash
     npm run dev
     ```
-
-    <Note>
-      After seeding, use the test credentials **`admin / admin123`** (role: ADMIN) or **`usuario / usuario123`** (role: USUARIO) to log in. The seed script creates both users under the demo company so you can explore the full feature set immediately.
-    </Note>
   </Step>
 </Steps>
 

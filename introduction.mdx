@@ -1,7 +1,7 @@
 ---
 title: "Inventory System: Multi-Tenant Inventory SaaS"
 sidebarTitle: "Introduction"
-description: "Inventory System is a full-stack multi-tenant SaaS for managing products, sales, purchase orders, quotes, and analytics — built on Next.js and Neon Postgres."
+description: "Inventory System is a multi-tenant SaaS for managing products, sales, purchase orders, quotes, and analytics — built on Next.js 16 and Neon Postgres."
 ---
 
 Inventory System is a production-ready, multi-tenant SaaS application built for businesses that need to manage their stock, sales pipeline, and purchasing operations in one place. Each company that signs up gets its own isolated workspace — with its own products, users, categories, and transaction history — all living in the same Neon Postgres database, separated at the data layer by a strict `empresaId` tenant boundary. Whether you are a small retailer tracking shelf stock or a mid-size distributor coordinating purchase orders across multiple suppliers, Inventory System gives every team member the right level of access to keep operations moving.
@@ -60,6 +60,11 @@ The following table lists the core Prisma models and their role in the system. E
 | `Proveedor` | A supplier linked to one or more `OrdenCompra` records within a company. |
 | `Cliente` | A customer record that can be associated with sales and quotes. |
 | `Auditoria` | Immutable audit log recording every create, update, delete, login, and failed-login event with before/after JSON snapshots. |
+| `HistorialPrecio` | Tracks every price change on a `Producto`, recording the previous and new price, the timestamp, and the user who made the change. |
+| `HistorialMovimientos` | Secondary audit trail scoped to stock-movement events, storing before/after JSON snapshots of the affected product record. |
+| `Notificacion` | In-app notification delivered to a user or company-wide, covering low stock, expiring quotes, invitation acceptance, and new user registrations. |
+| `Invitacion` | A token-based invitation sent to an email address to join a specific `Empresa` with a pre-assigned role. |
+| `ConfiguracionEmpresa` | Per-company settings such as currency, tax rate, logo URL, and contact details. One record per `Empresa`. |
 
 ## Roles and Permissions
 
@@ -72,7 +77,7 @@ Inventory System uses a two-layer authorization model: a broad **role** that con
 | `USUARIO` | Standard operator. Access is restricted to the permissions explicitly granted by an `ADMIN` — for example, `REGISTRAR_MOVIMIENTOS`, `REALIZAR_VENTAS`, `VER_ANALISIS`, or `EXPORTAR_REPORTES`. |
 
 <Note>
-  New users who register without an invitation are created with role `USUARIO` and status `PENDIENTE`. An `ADMIN` must approve them before they can access the application.
+  Users who sign up independently (without an invitation) are automatically created with role `ADMIN` and status `ACTIVO`, giving them immediate access to their own company workspace. Users invited by an existing `ADMIN` receive the role and status specified in the invitation, and may start with status `PENDIENTE` until the admin approves them.
 </Note>
 
 ## Tech Stack

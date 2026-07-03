@@ -1,7 +1,7 @@
 ---
-title: "Customers API — manage client records"
+title: "Customers API — manage client profiles in Inventory System"
 sidebarTitle: "Customers"
-description: "REST endpoints for customer management in Inventory System — create and manage client profiles, retrieve purchase history, and link clients to sales and quotes."
+description: "REST endpoints for customer management in Inventory System — create client profiles, search by name or document, and retrieve purchase history."
 ---
 
 The Customers API manages client profiles for your tenant. Each customer can be linked to sales (`Venta`) and quotations (`Cotizacion`), enabling you to track purchase history per client. The `documento` field is enforced as unique within a tenant, preventing duplicate client records. A dedicated `/historial` sub-resource returns the client's most recent sales and active quotations in a single request, suitable for driving a customer detail panel.
@@ -16,7 +16,6 @@ All customer endpoints require an active authenticated session. No ADMIN role is
 | POST | `/api/clientes` | Create a new customer |
 | GET | `/api/clientes/[id]` | Get a customer by ID |
 | PUT | `/api/clientes/[id]` | Update a customer |
-| DELETE | `/api/clientes/[id]` | Delete a customer |
 | GET | `/api/clientes/[id]/historial` | Get purchase history for a customer |
 
 ---
@@ -207,23 +206,6 @@ curl -b 'session=...' \
     "telefono": "3001112233",
     "notas": "Solicita descuento por volumen"
   }'
-```
-
----
-
-## DELETE /api/clientes/[id]
-
-Permanently deletes a customer record. Because `Venta` and `Cotizacion` records use `onDelete: SetNull` on the `clienteId` foreign key, deleting a customer does not cascade-delete their orders — those records are preserved with a `null` client reference.
-
-### Path parameters
-
-<ParamField path="id" type="number" required>
-  Numeric customer ID.
-</ParamField>
-
-```bash
-curl -b 'session=...' \
-  -X DELETE 'https://your-domain.com/api/clientes/15'
 ```
 
 ---

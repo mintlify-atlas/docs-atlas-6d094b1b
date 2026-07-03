@@ -35,7 +35,7 @@ Categories group products and provide the prefix used to generate product codes.
 |---|---|---|
 | `id` | `Int` | Auto-incremented primary key |
 | `nombre` | `String` | Unique category name within the company |
-| `prefijo` | `String` | 2–8 uppercase alphanumeric characters (e.g. `BEB`, `ALI`) |
+| `prefijo` | `String` | Uppercase alphanumeric characters derived from the category name (e.g. `BEB`, `ALI`). Must be unique within the company. |
 | `empresaId` | `String` | Tenant key |
 
 Both `nombre` and `prefijo` have a compound unique constraint per `empresaId`, so two categories in the same tenant cannot share either value.
@@ -54,7 +54,7 @@ When you create a category without supplying a prefix, the system calls `generar
 
 Product codes follow the format **`{PREFIJO}-NNNNN`** (five zero-padded digits). The function `siguienteCodigoConsecutivoPorCategoria` in `src/lib/codigos.ts` queries the highest existing sequence number for the given category and returns the next one:
 
-```
+```text
 BEB-00001
 BEB-00002
 ALI-00001

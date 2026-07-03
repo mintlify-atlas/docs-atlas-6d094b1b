@@ -1,7 +1,7 @@
 ---
-title: "Sales API — create and manage sale records"
+title: "Sales API — create, list, and cancel sale transactions"
 sidebarTitle: "Sales"
-description: "REST endpoints for sales in Inventory System — list sales, create a sale with line items, and cancel a sale. Each sale automatically creates inventory exit movements."
+description: "Record and cancel sales in Inventory System. Each sale is pessimistic-locked, decrements stock atomically, and creates one salida movement per line item."
 ---
 
 A sale (`Venta`) represents a confirmed transaction where one or more products leave the inventory. When a sale is created, the API executes a pessimistic-locked database transaction that validates available stock (physical quantity minus any quantities currently reserved by active quotes), decrements each product's `cantidad`, and creates a `salida` movement per line item — all atomically. Sales are immutable after creation; the only post-creation operation is cancellation, which is restricted to the same calendar day and requires ADMIN privileges.
@@ -37,10 +37,6 @@ If the same `productoId` appears more than once in the `items` array, quantities
   Quantity being sold. Must be a positive integer.
 </ParamField>
 
-<ParamField body="clienteId" type="number">
-  Optional ID of the customer (from the `Cliente` table). If omitted, the sale is recorded as anonymous.
-</ParamField>
-
 <ParamField body="notas" type="string">
   Optional free-text notes attached to the sale record.
 </ParamField>
@@ -54,7 +50,6 @@ curl -X POST "https://your-domain.com/api/ventas" \
       { "productoId": 42, "cantidad": 3 },
       { "productoId": 17, "cantidad": 1 }
     ],
-    "clienteId": 8,
     "notas": "Venta mostrador — cliente frecuente"
   }'
 ```
@@ -66,7 +61,6 @@ Returns the created `Venta` object with HTTP `201 Created`, including embedded `
 <ResponseField name="id" type="number">Unique sale identifier.</ResponseField>
 <ResponseField name="total" type="number">Sum of all line item subtotals (`precioUnitario × cantidad`).</ResponseField>
 <ResponseField name="vendedorId" type="string | null">ID of the user who recorded the sale.</ResponseField>
-<ResponseField name="clienteId" type="number | null">ID of the associated customer, or `null`.</ResponseField>
 <ResponseField name="notas" type="string | null">Notes attached to the sale.</ResponseField>
 <ResponseField name="creadoEn" type="string">ISO 8601 creation timestamp.</ResponseField>
 <ResponseField name="canceladaEn" type="string | null">`null` for active sales; set to an ISO 8601 timestamp when cancelled.</ResponseField>

@@ -1,7 +1,7 @@
 ---
-title: "API authentication and session handling"
+title: "Inventory System API: Authentication and Session Handling"
 sidebarTitle: "Authentication"
-description: "Inventory System API routes are protected by Neon Auth session cookies. Learn how sessions work, how to authenticate requests, and how middleware guards routes."
+description: "Inventory System API uses Neon Auth session cookies. Learn how sessions work, how obtenerSesion() validates them, and how middleware guards routes."
 ---
 
 Inventory System API routes are protected by Neon Auth session cookies. When a user signs in, Neon Auth sets an encrypted session cookie in the browser. Every subsequent request to an `/api/*` route carries that cookie automatically, and the route handler validates it server-side before touching any data. There are no long-lived API keys or JWT Bearer tokens — the session cookie is the single credential for all API access.
@@ -51,7 +51,7 @@ Internally, `obtenerSesion()` performs the following steps:
     </Note>
   </Step>
   <Step title="Elevate super-admin emails">
-    If the authenticated email appears in `ADMIN_EMAILS` or `SUPER_ADMIN_EMAIL`, the function ensures the `Usuario` record has `rol = SUPER_ADMIN` and `estado = ACTIVO`, updating it if necessary.
+    If the authenticated email appears in the `ADMIN_EMAILS` environment variable, the function ensures the `Usuario` record has `rol = SUPER_ADMIN` and `estado = ACTIVO`, updating it if necessary.
   </Step>
 </Steps>
 

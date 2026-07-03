@@ -1,7 +1,7 @@
 ---
-title: "Multi-tenant architecture in Inventory System"
+title: "Multi-Tenancy Architecture in the Inventory System"
 sidebarTitle: "Multi-Tenancy"
-description: "Every company in Inventory System is a fully isolated Empresa. Learn how tenant isolation is enforced at the query level and how new tenants are provisioned."
+description: "Every company in Inventory System is a fully isolated Empresa. Learn how tenant isolation is enforced at the query level and how tenants are provisioned."
 ---
 
 Inventory System is a multi-tenant SaaS application where every company operates in complete isolation. The root tenant entity is the `Empresa` model. Every other model in the schema holds an `empresaId` foreign key, and every Prisma query that reads or writes business data filters on that key — making cross-company data leaks structurally impossible in normal operation.

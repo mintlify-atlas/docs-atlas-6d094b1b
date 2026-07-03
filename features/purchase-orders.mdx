@@ -1,5 +1,5 @@
 ---
-title: "Create and receive purchase orders from suppliers"
+title: "Create and receive purchase orders in Inventory System"
 sidebarTitle: "Purchase Orders"
 description: "Inventory System purchase orders track supplier orders from draft to receipt — with automatic stock entries, PDF export, and purchase suggestion engine."
 ---
@@ -22,7 +22,7 @@ Purchase orders close the inventory loop by providing a structured, auditable wa
 
 ## EstadoOrdenCompra enum and state transitions
 
-```
+```text
 BORRADOR ──────────────────► RECIBIDA
     │       POST /api/ordenes-compra/[id]/recibir
     │
@@ -97,7 +97,7 @@ Each purchase order can be exported as a formatted PDF document:
 GET /api/pdf/orden-compra/[id]
 ```
 
-The response has `Content-Type: application/pdf` and includes supplier contact details, all line items with costs, and the order total. This is useful for sending to suppliers or archiving with physical delivery notes.
+The response has `Content-Type: application/pdf` and includes supplier contact details, all line items with costs, and the order total. PDFs are generated server-side using the [`pdf-lib`](https://pdf-lib.js.org/) library (v1.17.1). This is useful for sending to suppliers or archiving with physical delivery notes.
 
 ## Purchase suggestions
 

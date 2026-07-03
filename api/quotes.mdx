@@ -1,7 +1,7 @@
 ---
 title: "Quotes API — create quotes with stock reservation"
 sidebarTitle: "Quotes"
-description: "REST endpoints for quotations in Inventory System — create quotes that reserve stock, convert a quote to a confirmed sale, and cancel quotes to release reserved stock."
+description: "Create, convert, and cancel quotes in Inventory System. Pending quotes reserve stock without decrementing it; converting a quote creates a confirmed sale."
 ---
 
 A quote (`Cotizacion`) is a price proposal that implicitly reserves stock for a defined validity window. While a quote is in `PENDIENTE` state and its `validaHasta` date has not passed, the quantities in that quote are counted as **reserved** across the whole system — the products API, the sales API, and new quote creation all factor in those reservations when checking available stock. This prevents a scenario where the same units are promised in multiple concurrent quotes or sold while a quote is still active.
@@ -82,10 +82,6 @@ The quote's validity window defaults to **7 days** from creation. Pass `diasVali
 
 <ParamField body="diasValidez" type="number" default="7">
   Number of days the quote remains valid. Capped at 365.
-</ParamField>
-
-<ParamField body="clienteId" type="number">
-  Optional numeric ID of an existing customer from the `Cliente` table.
 </ParamField>
 
 <ParamField body="cliente" type="string">

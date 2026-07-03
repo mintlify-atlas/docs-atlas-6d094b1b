@@ -1,7 +1,7 @@
 ---
-title: "Categories API — manage product categories"
+title: "Categories API — manage product category records"
 sidebarTitle: "Categories"
-description: "REST endpoints for managing product categories in Inventory System — list, create, update, delete, and bulk delete. Each category has a unique prefix used for product code generation."
+description: "CRUD and bulk-delete API for product categories in Inventory System. Each category prefix drives automatic product code generation for the company tenant."
 ---
 
 Categories provide the organizational structure for your product catalog and drive automatic product code generation. Every category has a `prefijo` — a short, uppercase string of two to eight alphanumeric characters (e.g. `BEB`, `ALI`, `OF01`) that is unique within the company. When a product is created without an explicit code, the API generates one in the format `{prefijo}-{NNN}` (e.g. `BEB-001`, `ALI-042`). Updating a category's prefix affects only future code generation — existing product codes are never renamed. Each category belongs to exactly one company tenant; the `empresaId` is always resolved from the authenticated session.
@@ -12,7 +12,6 @@ Categories provide the organizational structure for your product catalog and dri
 |--------|------|-------------|---------------|
 | GET | `/api/categorias` | List all categories for the company | Active session |
 | POST | `/api/categorias` | Create a new category | ADMIN |
-| GET | `/api/categorias/[id]` | Get a single category by ID | Active session |
 | PUT | `/api/categorias/[id]` | Update name and/or prefix | ADMIN |
 | DELETE | `/api/categorias/[id]` | Delete a category (fails if products are assigned) | ADMIN |
 | POST | `/api/categorias/bulk-delete` | Delete multiple categories at once | ADMIN |
@@ -55,8 +54,8 @@ Creates a new category. The `prefijo` must be unique across all categories in th
   Category name. Must be unique within the company.
 </ParamField>
 
-<ParamField body="prefijo" type="string" required>
-  Product code prefix. Must be 2–8 uppercase alphanumeric characters with no spaces or symbols (validated against `/^[A-Z0-9]{2,8}$/`). Submitted values are automatically uppercased before validation. Must be unique within the company.
+<ParamField body="prefijo" type="string">
+  Product code prefix. Must be 2–8 uppercase alphanumeric characters with no spaces or symbols (validated against `/^[A-Z0-9]{2,8}$/`). Submitted values are automatically uppercased before validation. Must be unique within the company. If omitted, a prefix is auto-generated from the category name.
 </ParamField>
 
 ```bash
@@ -75,35 +74,9 @@ Returns the created category object with HTTP `201 Created`.
 
 | Status | Cause |
 |--------|-------|
-| `400` | Missing `nombre` or `prefijo`, or prefix fails the format rule. |
+| `400` | Missing `nombre`, or prefix fails the format rule (`/^[A-Z0-9]{2,8}$/`) when explicitly provided. |
 | `403` | Not an ADMIN, or user has no company assigned. |
 | `409` | A category with the same `nombre` or `prefijo` already exists in the company. |
-| `500` | Unexpected server error. |
-
----
-
-## GET /api/categorias/[id]
-
-Returns a single category by its numeric ID. The lookup is scoped to the authenticated user's company.
-
-<ParamField path="id" type="number" required>
-  The category's numeric ID.
-</ParamField>
-
-```bash
-curl -X GET "https://your-domain.com/api/categorias/5" \
-  -H "Cookie: <session-cookie>"
-```
-
-Returns the category object with fields `id`, `nombre`, `prefijo`, and `empresaId`.
-
-**Error cases**
-
-| Status | Cause |
-|--------|-------|
-| `401` | No active session. |
-| `403` | User has no company assigned. |
-| `404` | Category not found or belongs to a different company. |
 | `500` | Unexpected server error. |
 
 ---
@@ -195,7 +168,7 @@ curl -X POST "https://your-domain.com/api/categorias/bulk-delete" \
 
 **Response**
 
-<ResponseField name="eliminados" type="number">
+<ResponseField name="eliminadas" type="number">
   Number of categories deleted.
 </ResponseField>
 

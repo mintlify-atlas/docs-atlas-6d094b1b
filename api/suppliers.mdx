@@ -1,5 +1,5 @@
 ---
-title: "Suppliers API — manage vendor records"
+title: "Suppliers API — manage vendor contact records in Inventory"
 sidebarTitle: "Suppliers"
 description: "REST endpoints for supplier management in Inventory System — list, create, update, and delete suppliers linked to purchase orders."
 ---
@@ -23,16 +23,6 @@ Read access (GET) is available to any active tenant member. All write operations
 ## GET /api/proveedores
 
 Returns all suppliers belonging to the authenticated user's tenant, ordered alphabetically by name. The default limit is 200 records.
-
-### Query parameters
-
-<ParamField query="activo" type="boolean">
-  When provided, filters suppliers by their active status. Pass `true` to list only active suppliers or `false` to list deactivated ones.
-</ParamField>
-
-<ParamField query="search" type="string">
-  Case-insensitive substring search across supplier names.
-</ParamField>
 
 ### Response fields
 
@@ -76,7 +66,7 @@ Returns an array of `Proveedor` objects.
 
 ```bash
 curl -b 'session=...' \
-  'https://your-domain.com/api/proveedores?activo=true'
+  'https://your-domain.com/api/proveedores'
 ```
 
 ---

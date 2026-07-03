@@ -1,7 +1,7 @@
 ---
-title: "Roles and permissions in Inventory System"
+title: "User Roles and Permissions in the Inventory System"
 sidebarTitle: "Roles & Permissions"
-description: "Inventory System uses three roles — SUPER_ADMIN, ADMIN, USUARIO — with granular permission flags controlling access to analytics, reports, movements, and sales."
+description: "Inventory System uses three roles — SUPER_ADMIN, ADMIN, USUARIO — with permission flags governing access to analytics, reports, movements, and sales."
 ---
 
 Inventory System enforces access control through a two-layer model: a coarse **role** that determines what a user can manage, and a set of fine-grained **permission flags** that govern which specific features a regular user can access. Roles are stored on the `Usuario` record in the `rol` column; permissions are stored as a Postgres array in the `permisos` column.
@@ -137,7 +137,7 @@ The `EstadoUsuario` enum governs whether a user's session is honoured by the per
 
 <CardGroup cols={3}>
   <Card title="PENDIENTE" icon="hourglass-half">
-    The user self-registered without an invitation. They can sign in but every call to `validarAccesoEmpresa()` or `tienePermiso()` returns a `403` until an admin promotes them to `ACTIVO`.
+    The user self-registered without an invitation. They can sign in but `validarAccesoEmpresa()` throws a `403` and `tienePermiso()` returns `false` until an admin promotes them to `ACTIVO`.
   </Card>
   <Card title="ACTIVO" icon="circle-check">
     The account is fully operational. All role and permission checks proceed normally.
